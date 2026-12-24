@@ -157,6 +157,33 @@ def compute_climate_analytics(
     coldest_idx = df["temp_min"].idxmin() if df["temp_min"].notna().any() else df["temp_mean"].idxmin()
     wettest_idx = df["precipitation_sum"].idxmax()
 
+    # Year x Month temperature anomaly heatmap (deviation from same-month archive mean)
+    pivot = df.pivot_table(index="year", columns="month", values="temp_mean", aggfunc="mean")
+    all_months = list(range(1, 13))
+    month_labels = [MONTH_NAMES[m - 1] for m in all_months]
+    heatmap_years = [int(y) for y in pivot.index]
+    heatmap_z: list[list[float | None]] = []
+    for yr in pivot.index:
+        row_vals = []
+        for m in all_months:
+            if m in pivot.columns and pd.notna(pivot.loc[yr, m]):
+                base_val = monthly_baseline.get(m, pivot.loc[yr, m])
+                row_vals.append(round(float(pivot.loc[yr, m] - base_val), 2))
+            else:
+                row_vals.append(None)
+        heatmap_years_idx = row_vals
+        heatmap_z.append(heatmap_years_idx)
+
+    avg_annual_rain_val = float(df.groupby("year")["precipitation_sum"].sum().mean())
+    annual_rain_deviation = [
+        {
+            "year": y["year"],
+            "total_rainfall": y["total_rainfall"],
+            "deviation_mm": round(float(y["total_rainfall"] - avg_annual_rain_val), 1),
+        }
+        for y in yearly_stats
+    ]
+
     return {
         "location_name": location_name,
         "observation_count": int(len(df)),
@@ -166,7 +193,7 @@ def compute_climate_analytics(
         },
         "summary": {
             "avg_temp": round(float(df["temp_mean"].mean()), 2),
-            "avg_annual_rainfall": round(float(df.groupby("year")["precipitation_sum"].sum().mean()), 1),
+            "avg_annual_rainfall": round(avg_annual_rain_val, 1),
             "temp_trend_per_year": round(float(slope), 3),
             "hottest_day": {
                 "date": df.loc[hottest_idx, "obs_date"].strftime("%Y-%m-%d"),
@@ -185,6 +212,12 @@ def compute_climate_analytics(
         "yearly_summary": yearly_stats,
         "seasonal_stats": seasonal_stats,
         "daily_series": daily_series,
+        "anomaly_heatmap": {
+            "years": heatmap_years,
+            "months": month_labels,
+            "z": heatmap_z,
+        },
+        "annual_rain_deviation": annual_rain_deviation,
     }
 
 

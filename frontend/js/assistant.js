@@ -79,6 +79,22 @@ const NexusAssistant = {
 
     document.getElementById("fullMicBtn")?.addEventListener("click", () => this.toggleMic());
     document.getElementById("drawerMicBtn")?.addEventListener("click", () => this.toggleMic());
+    document.getElementById("orbMicBtn")?.addEventListener("click", () => this.toggleMic());
+
+    // Sync EN / TA pill buttons with dropdown
+    document.querySelectorAll("[data-lang-pill]").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const lang = pill.dataset.langPill;
+        const sel = document.getElementById("assistantLang");
+        if (sel) sel.value = lang;
+        document.querySelectorAll("[data-lang-pill]").forEach((p) => p.classList.toggle("active", p.dataset.langPill === lang));
+        this.setStatus(`Language switched to ${lang === "ta-IN" ? "தமிழ் (ta-IN)" : "English (en-US)"}`);
+      });
+    });
+    document.getElementById("assistantLang")?.addEventListener("change", (e) => {
+      const lang = e.target.value;
+      document.querySelectorAll("[data-lang-pill]").forEach((p) => p.classList.toggle("active", p.dataset.langPill === lang));
+    });
 
     document.getElementById("ttsToggleBtn")?.addEventListener("click", (e) => {
       this.ttsEnabled = !this.ttsEnabled;
@@ -112,13 +128,54 @@ const NexusAssistant = {
       switchView("assistant");
     });
 
+    this.startOrbWaveLoop();
     this.loadHistory();
+  },
+
+  speaking: false,
+
+  startOrbWaveLoop() {
+    const canvas = document.getElementById("orbWaveCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let phase = 0;
+    const draw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const amp = this.listening ? 9 : this.speaking ? 7 : 2.2;
+      const color = this.listening ? "rgba(255,200,200,0.85)" : this.speaking ? "rgba(110,231,183,0.9)" : "rgba(186,230,253,0.5)";
+      const cx = canvas.width / 2, cy = canvas.height / 2, baseR = 46;
+      ctx.beginPath();
+      for (let i = 0; i <= 72; i++) {
+        const a = (i / 72) * Math.PI * 2;
+        const r = baseR + Math.sin(a * 6 + phase) * amp * Math.cos(a * 2 - phase * 0.7);
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      phase += this.listening ? 0.14 : this.speaking ? 0.11 : 0.03;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
   },
 
   updateMicButtons() {
     ["fullMicBtn", "drawerMicBtn"].forEach((id) => {
       document.getElementById(id)?.classList.toggle("listening", this.listening);
     });
+    const orb = document.getElementById("orbMicBtn");
+    const orbState = document.getElementById("voiceOrbState");
+    if (orb) {
+      orb.classList.toggle("listening", this.listening);
+      orb.classList.toggle("speaking", !this.listening && this.speaking);
+    }
+    if (orbState) {
+      orbState.textContent = this.listening ? "Listening… speak now" : this.speaking ? "Speaking response…" : "Ready to listen…";
+    }
   },
 
   toggleMic() {
@@ -151,6 +208,9 @@ const NexusAssistant = {
       const utt = new SpeechSynthesisUtterance(text);
       utt.lang = this.getLang();
       utt.rate = 1.0;
+      utt.onstart = () => { this.speaking = true; this.updateMicButtons(); };
+      utt.onend = () => { this.speaking = false; this.updateMicButtons(); };
+      utt.onerror = () => { this.speaking = false; this.updateMicButtons(); };
       window.speechSynthesis.speak(utt);
     } catch (_) {}
   },
@@ -232,6 +292,10 @@ const NexusAssistant = {
       }
       this.renderAll();
       this.setStatus(`Grounded reply (${res.intent}) · ${this.getLang()}`);
+      const ctxCityEl = document.getElementById("asstCtxCity");
+      const ctxIntentEl = document.getElementById("asstCtxIntent");
+      if (ctxCityEl && res.context?.active_city) ctxCityEl.textContent = res.context.active_city;
+      if (ctxIntentEl && res.intent) ctxIntentEl.textContent = res.intent;
       this.speak(res.speak_text);
     } catch (err) {
       this.messages.push({ role: "assistant", content: `Error: ${err.message}`, metadata: {} });

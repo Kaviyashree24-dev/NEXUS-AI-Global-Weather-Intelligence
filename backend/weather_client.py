@@ -185,6 +185,14 @@ async def fetch_live_weather(
                 "sunset",
             ]
         ),
+        "hourly": ",".join(
+            [
+                "temperature_2m",
+                "pressure_msl",
+                "precipitation_probability",
+                "wind_speed_10m",
+            ]
+        ),
         "timezone": "auto",
         "forecast_days": 7,
     }
@@ -221,6 +229,20 @@ async def fetch_live_weather(
             }
         )
 
+    hourly_raw = raw.get("hourly", {})
+    h_times = hourly_raw.get("time", [])[:24]
+    hourly_24h = [
+        {
+            "time": t[11:16] if "T" in t else t,
+            "full_time": t,
+            "temperature": _idx(hourly_raw.get("temperature_2m"), i),
+            "pressure": _idx(hourly_raw.get("pressure_msl"), i),
+            "precip_probability": _idx(hourly_raw.get("precipitation_probability"), i),
+            "wind_speed": _idx(hourly_raw.get("wind_speed_10m"), i),
+        }
+        for i, t in enumerate(h_times)
+    ]
+
     tz_name = raw.get("timezone", "UTC")
     today_f = daily_forecast[0] if daily_forecast else {}
     db.upsert_location(name=name, latitude=latitude, longitude=longitude, country=country, tz=tz_name)
@@ -255,6 +277,7 @@ async def fetch_live_weather(
             "icon": wmo_icon,
         },
         "api_forecast_7d": daily_forecast,
+        "hourly_24h": hourly_24h,
     }
     db.set_cached_live(loc_key, payload)
     return payload

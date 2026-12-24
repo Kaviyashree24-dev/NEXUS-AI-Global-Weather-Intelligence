@@ -452,6 +452,7 @@ def train_and_forecast(
 
     metrics_list: list[dict[str, Any]] = []
     fitted_models: dict[str, tuple[Any, Optional[StandardScaler], np.ndarray]] = {}
+    val_preds_map: dict[str, np.ndarray] = {}
 
     for name, (model, mdl_scaler) in models.items():
         if mdl_scaler is not None:
@@ -478,8 +479,28 @@ def train_and_forecast(
             }
         )
         fitted_models[name] = (model, mdl_scaler, test_preds)
+        val_preds_map[name] = val_preds
 
-    # Choose best model using VALIDATION RMSE (strict hygiene: don't overfit model choice to test set!)
+    # Inverse-validation-RMSE weighted NEXUS Ensemble (zero test-set leakage!)
+    raw_weights = {m["model"]: 1.0 / max(m["val_rmse"], 0.05) for m in metrics_list}
+    w_sum = sum(raw_weights.values())
+    ensemble_weights = {k: round(v / w_sum, 3) for k, v in raw_weights.items()}
+    ens_val = sum(val_preds_map[k] * (raw_weights[k] / w_sum) for k in raw_weights)
+    ens_test = sum(fitted_models[k][2] * (raw_weights[k] / w_sum) for k in raw_weights)
+    if target_col == "precipitation_sum":
+        ens_val = np.clip(ens_val, 0.0, None)
+        ens_test = np.clip(ens_test, 0.0, None)
+    ensemble_metrics = {
+        "model": "NEXUS Ensemble (Inv-RMSE)",
+        "val_rmse": _safe_float(math.sqrt(mean_squared_error(y_val, ens_val))),
+        "mae": _safe_float(mean_absolute_error(y_test, ens_test)),
+        "rmse": _safe_float(math.sqrt(mean_squared_error(y_test, ens_test))),
+        "r2": _safe_float(r2_score(y_test, ens_test)),
+        "is_baseline": False,
+        "is_ensemble": True,
+    }
+
+    # Choose best individual persisted model strictly by VALIDATION RMSE
     metrics_list.sort(key=lambda m: m["val_rmse"])
     best_entry = metrics_list[0]
     best_model_name = best_entry["model"]
@@ -495,6 +516,32 @@ def train_and_forecast(
         final_scaler = None
         best_model.fit(X_all.values, y_all)
 
+    # Real local feature contributions (signed sensitivity relative to archive mean)
+    latest_row_df = X_all.iloc[[-1]]
+    mean_row_df = pd.DataFrame([X_all.mean()], columns=feature_cols)
+    if final_scaler is not None:
+        base_pred_local = float(best_model.predict(final_scaler.transform(mean_row_df))[0])
+        latest_pred_local = float(best_model.predict(final_scaler.transform(latest_row_df))[0])
+    else:
+        base_pred_local = float(best_model.predict(mean_row_df.values)[0])
+        latest_pred_local = float(best_model.predict(latest_row_df.values)[0])
+
+    local_contributions = []
+    for col in feature_cols:
+        perturbed = latest_row_df.copy()
+        perturbed[col] = mean_row_df[col].values[0]
+        p_in = final_scaler.transform(perturbed) if final_scaler is not None else perturbed.values
+        delta = latest_pred_local - float(best_model.predict(p_in)[0])
+        local_contributions.append(
+            {
+                "feature": col,
+                "label": FEATURE_LABELS.get(col, col),
+                "impact": round(float(delta), 3),
+                "abs_impact": round(abs(float(delta)), 3),
+            }
+        )
+    local_contributions.sort(key=lambda x: x["abs_impact"], reverse=True)
+
     forecast = _build_recursive_forecast(
         df=df,
         target_col=target_col,
@@ -506,7 +553,8 @@ def train_and_forecast(
         api_forecast=api_forecast,
     )
 
-    # Persist trained model artifact for reuse & What-if simulator
+    # Append ensemble summary right into returned metrics list
+    metrics_with_ensemble = sorted(metrics_list + [ensemble_metrics], key=lambda m: m["val_rmse"])
     saved_path_str = ""
     if location_key:
         artifact_path = model_file_path(location_key, target)
@@ -568,8 +616,12 @@ def train_and_forecast(
             "split_date": test_dates[0],
             "end": dates_all[-1],
         },
-        "metrics": metrics_list + [persist_metrics],
+        "metrics": metrics_with_ensemble + [persist_metrics],
+        "ensemble_weights": ensemble_weights,
         "feature_importance": feature_importance,
+        "local_contributions": local_contributions,
+        "baseline_mean_pred": round(base_pred_local, 2),
+        "latest_local_pred": round(latest_pred_local, 2),
         "test_comparison": test_comparison,
         "forecast": forecast,
         "explanation": explanation,

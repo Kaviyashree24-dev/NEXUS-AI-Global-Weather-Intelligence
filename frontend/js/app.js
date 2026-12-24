@@ -240,6 +240,25 @@ async function loadDashboard(force = false) {
       document.getElementById("kpiWettestMeta").textContent = `${globalData.wettest.name}, ${globalData.wettest.country}`;
     }
     NexusMap.renderStations(state.globalCities, state.activeCity);
+
+    const pulseWrap = document.getElementById("globalCityCards");
+    if (pulseWrap) {
+      pulseWrap.innerHTML = state.globalCities.slice(0, 8).map((c, idx) => {
+        const isActive = c.name === state.activeCity.name;
+        return `
+          <button type="button" class="pulse-city-card ${isActive ? "active" : ""}" data-pulse-idx="${idx}">
+            <div class="pulse-city-top">
+              <span class="pulse-city-name">${escapeHtml(c.name)}</span>
+              <span class="pulse-city-temp">${c.temperature != null ? `${c.temperature.toFixed(1)}°` : "—"}</span>
+            </div>
+            <div class="pulse-city-meta">${escapeHtml(c.condition || "")} · RH ${c.humidity ?? "—"}%</div>
+            <div class="pulse-city-meta mono">Wind ${c.wind_speed ?? "—"} km/h · ${(c.precipitation_today || 0).toFixed(1)} mm</div>
+          </button>`;
+      }).join("");
+      pulseWrap.querySelectorAll("[data-pulse-idx]").forEach((btn) => {
+        btn.onclick = () => selectCity(state.globalCities[Number(btn.dataset.pulseIdx)], true);
+      });
+    }
   }
 
   const cur = liveData.current;
@@ -257,6 +276,10 @@ async function loadDashboard(force = false) {
   document.getElementById("lmPressure").textContent = cur.pressure != null ? `${cur.pressure} hPa` : "—";
   document.getElementById("lmCloud").textContent = cur.cloud_cover != null ? `${cur.cloud_cover}%` : "—";
   document.getElementById("lmSun").textContent = `${formatSunTime(cur.sunrise)} / ${formatSunTime(cur.sunset)}`;
+
+  if (liveData.hourly_24h && liveData.hourly_24h.length) {
+    NexusCharts.renderHourly24(liveData.hourly_24h);
+  }
 
   document.getElementById("apiForecastStrip").innerHTML = liveData.api_forecast_7d.map((d) => {
     const dayLabel = new Date(d.date + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
@@ -295,7 +318,13 @@ async function loadForecast() {
 
     document.querySelector("#mlMetricsTable tbody").innerHTML = data.metrics.map((m) => {
       const isBest = m.model === data.best_model;
-      const badge = isBest ? `<span class="badge badge-emerald">Best</span>` : m.is_baseline ? `<span class="badge badge-neutral">Baseline</span>` : `<span class="badge badge-blue">Tested</span>`;
+      const badge = isBest
+        ? `<span class="badge badge-emerald">Best</span>`
+        : m.is_ensemble
+          ? `<span class="badge badge-cyan">Ensemble</span>`
+          : m.is_baseline
+            ? `<span class="badge badge-neutral">Baseline</span>`
+            : `<span class="badge badge-blue">Tested</span>`;
       return `<tr class="${isBest ? "row-best" : ""}"><td><strong>${escapeHtml(m.model)}</strong></td><td class="num">${m.val_rmse?.toFixed(3) ?? "—"}</td><td class="num">${m.mae.toFixed(3)} ${data.unit}</td><td class="num">${m.rmse.toFixed(3)} ${data.unit}</td><td class="num">${m.r2.toFixed(3)}</td><td>${badge}</td></tr>`;
     }).join("");
 
@@ -322,6 +351,8 @@ async function loadAnalytics() {
   document.getElementById("caExtremes").textContent = `${s.hottest_day.value}° / ${s.coldest_day.value}°C`;
   document.getElementById("caExtremesMeta").textContent = `Wettest: ${s.wettest_day.value} mm (${s.wettest_day.date})`;
 
+  if (data.anomaly_heatmap) NexusCharts.renderAnomalyHeatmap(data.anomaly_heatmap);
+  if (data.annual_rain_deviation) NexusCharts.renderRainDev(data.annual_rain_deviation);
   NexusCharts.renderTempTrend(data);
   NexusCharts.renderMonthlyClimatology(data);
   NexusCharts.renderTempDeviation(data);
@@ -430,6 +461,9 @@ async function loadInsights() {
       <div class="xai-note"><strong>Uncertainty:</strong> ${escapeHtml(ex.uncertainty_note)}</div>
       <div class="xai-note"><strong>Scientific Boundary:</strong> ${escapeHtml(ex.scientific_boundary)}</div>`;
     NexusCharts.renderFeatureImportance(f.feature_importance);
+    if (f.local_contributions) {
+      NexusCharts.renderLocalContributions(f.local_contributions, f.unit);
+    }
   }
 }
 
@@ -645,6 +679,18 @@ async function init() {
     btn.classList.add("active");
     NexusMap.setLayer(btn.dataset.mapLayer);
   });
+  document.getElementById("layerHeatFieldBtn")?.addEventListener("click", (e) => {
+    const on = NexusMap.toggleHeatField();
+    e.currentTarget.classList.toggle("active", on);
+  });
+
+  // Live hero stat hydration (strictly real backend counts)
+  NexusAPI.health().then((h) => {
+    const st = document.getElementById("heroStatStations");
+    const ar = document.getElementById("heroStatArchive");
+    if (st && h.db_stats?.locations) st.textContent = `${h.db_stats.locations} Stations`;
+    if (ar && h.db_stats?.historical_observations) ar.textContent = `${h.db_stats.historical_observations.toLocaleString()} Rows`;
+  }).catch(() => {});
 
   // What-if Sliders
   [["wiTempDelta", "wiTempDeltaVal", (v) => `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(1)} °C`],

@@ -61,22 +61,24 @@
             <button class="btn btn-secondary btn-lg" id="heroVoiceBtn">Try Voice Assistant</button>
           </div>
           <div class="hero-stats">
-            <div><strong class="mono">3 Models</strong><span>Linear · RF · XGBoost</span></div>
-            <div><strong class="mono">70/15/15</strong><span>Chronological Split</span></div>
-            <div><strong class="mono">EN / TA</strong><span>Voice &amp; Chat Assistant</span></div>
+            <div><strong class="mono" id="heroStatStations">14 Stations</strong><span>Global Live Network</span></div>
+            <div><strong class="mono" id="heroStatArchive">70/15/15</strong><span>Chronological ML Split</span></div>
+            <div><strong class="mono" id="heroStatModels">4 Engines</strong><span>Linear · RF · XGB · Ens</span></div>
           </div>
         </div>
         <div class="hero-visual" aria-hidden="true">
-          <div class="globe-stage">
+          <div class="globe-stage globe-stage-photo">
             <canvas id="atmosCanvas" width="460" height="460"></canvas>
             <div class="orbit-ring orbit-1"></div>
             <div class="orbit-ring orbit-2"></div>
-            <div class="globe-core">
-              <div class="globe-grid"></div>
-              <div class="globe-pulse-label">
-                <span class="mono">10.96°N · 78.08°E</span>
-                <small>Karur Station Active</small>
-              </div>
+            <img src="/static/assets/earth_hero.jpg" alt="Planet Earth from orbit" class="earth-hero-img" />
+            <div class="globe-float-tag tag-top">
+              <span class="mono">10.96°N · 78.08°E</span>
+              <small>Karur Primary Station</small>
+            </div>
+            <div class="globe-float-tag tag-bottom">
+              <span class="mono text-cyan">ERA5 + NWP</span>
+              <small>Live Telemetry Pipeline</small>
             </div>
           </div>
         </div>
@@ -153,19 +155,42 @@
     </footer>
   </div>
 
-  <!-- ================= AUTH MODAL (MODULE 2) ================= -->
+  <!-- ================= AUTH MODAL (MODULE 2 — SPLIT SCREEN) ================= -->
   <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
     <div class="modal-backdrop" id="authBackdrop"></div>
-    <div class="modal-card glass-card">
-      <button class="modal-close" id="authCloseBtn" aria-label="Close">&times;</button>
-      <div class="auth-tabs">
-        <button class="auth-tab active" data-auth-tab="login" id="tabLogin">Log In</button>
-        <button class="auth-tab" data-auth-tab="register" id="tabRegister">Sign Up</button>
+    <div class="modal-card modal-split glass-card">
+      <div class="auth-visual-pane" aria-hidden="true">
+        <img src="/static/assets/earth_horizon.jpg" alt="Earth atmospheric horizon" class="auth-horizon-img" />
+        <div class="auth-visual-overlay">
+          <div class="brand-inline">
+            <div class="brand-mark">
+              <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+                <circle cx="16" cy="16" r="12" stroke="#e2e8f0" stroke-width="1.6"/>
+                <ellipse cx="16" cy="16" rx="12" ry="5.5" stroke="#22d3ee" stroke-width="1.6"/>
+                <circle cx="23" cy="11.5" r="2.3" fill="#38bdf8"/>
+              </svg>
+            </div>
+            <div>
+              <div class="brand-name">NEXUS AI</div>
+              <div class="brand-sub">Global Climate Intelligence</div>
+            </div>
+          </div>
+          <div class="auth-visual-copy">
+            <h3>Secured Observatory Workspace</h3>
+            <p>Scrypt-hashed credentials, saved stations, prediction logs, and role-protected admin monitoring.</p>
+          </div>
+        </div>
       </div>
-      <h2 id="authModalTitle" class="modal-title">Sign in to NEXUS AI</h2>
-      <p class="modal-sub">Access saved locations, prediction history, and personalized preferences.</p>
+      <div class="auth-form-pane">
+        <button class="modal-close" id="authCloseBtn" aria-label="Close">&times;</button>
+        <div class="auth-tabs">
+          <button class="auth-tab active" data-auth-tab="login" id="tabLogin">Log In</button>
+          <button class="auth-tab" data-auth-tab="register" id="tabRegister">Sign Up</button>
+        </div>
+        <h2 id="authModalTitle" class="modal-title">Sign in to NEXUS AI</h2>
+        <p class="modal-sub">Access saved locations, prediction history, and personalized preferences.</p>
 
-      <div id="authError" class="inline-alert alert-error hidden"></div>
+        <div id="authError" class="inline-alert alert-error hidden"></div>
 
       <form id="loginForm" class="auth-form">
         <div class="form-field">
@@ -201,6 +226,7 @@
         </div>
         <button type="submit" class="btn btn-primary btn-full" id="regSubmitBtn">Create Account</button>
       </form>
+      </div>
     </div>
   </div>
 
@@ -353,6 +379,8 @@
                 <div class="map-controls-inline">
                   <button class="chip-btn active" data-map-layer="temp" id="layerTempBtn">Temperature</button>
                   <button class="chip-btn" data-map-layer="rain" id="layerRainBtn">Rainfall</button>
+                  <button class="chip-btn" data-map-layer="wind" id="layerWindBtn">Wind</button>
+                  <button class="chip-btn" id="layerHeatFieldBtn" title="Station-interpolated thermal canvas overlay">Heat Field</button>
                 </div>
               </div>
               <div id="globalMap" class="map-container"></div>
@@ -395,6 +423,35 @@
                 <button class="btn btn-primary" id="goToForecastBtn">ML Forecast →</button>
                 <button class="btn btn-outline-cyan" id="openMiniAssistantBtn">Ask AI</button>
               </div>
+            </div>
+          </div>
+
+          <div class="panel glass-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Global Station Pulse (Live Snapshot)</h2>
+                <p class="panel-desc">Click any city card to inspect its live telemetry, forecasts, and climate archive.</p>
+              </div>
+              <span class="badge badge-cyan">Live Feed</span>
+            </div>
+            <div class="city-cards-grid" id="globalCityCards"></div>
+          </div>
+
+          <div class="grid-main-side">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">24-Hour Temperature &amp; Pressure Trend</h2>
+                  <p class="panel-desc">Hourly Open-Meteo NWP forecast curve for active station.</p>
+                </div>
+                <span class="badge badge-blue">24h Hourly</span>
+              </div>
+              <div id="chartHourly24" class="chart-box"></div>
+            </div>
+            <div class="panel glass-card">
+              <h2 class="panel-title">Precipitation Probability &amp; Wind (24h)</h2>
+              <div id="chartPrecipProb" class="chart-box-sm"></div>
+              <div id="chartWind24" class="chart-box-sm"></div>
             </div>
           </div>
 
@@ -549,12 +606,29 @@
               </form>
             </div>
             <div class="panel glass-card assistant-side">
-              <h2 class="panel-title">Capabilities &amp; Transparency</h2>
+              <div class="voice-orb-card" id="voiceOrbCard">
+                <div class="voice-orb-wrap">
+                  <div class="orb-ring orb-ring-1"></div>
+                  <div class="orb-ring orb-ring-2"></div>
+                  <button type="button" class="voice-orb" id="orbMicBtn" title="Tap to speak" aria-label="Tap orb to speak">
+                    <canvas id="orbWaveCanvas" width="140" height="140"></canvas>
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/></svg>
+                  </button>
+                </div>
+                <div class="voice-orb-state" id="voiceOrbState">Ready to listen…</div>
+                <div class="lang-pills">
+                  <button type="button" class="chip-btn active" data-lang-pill="en-US" id="langPillEn">English</button>
+                  <button type="button" class="chip-btn" data-lang-pill="ta-IN" id="langPillTa">தமிழ்</button>
+                </div>
+              </div>
+              <div class="asst-context-box">
+                <div class="metric-row"><span>Context City</span><strong class="mono text-cyan" id="asstCtxCity">Karur</strong></div>
+                <div class="metric-row"><span>Last Intent</span><strong class="mono" id="asstCtxIntent">—</strong></div>
+                <div class="metric-row"><span>Routing Mode</span><strong class="mono text-emerald">Real Tool Calls</strong></div>
+              </div>
               <div class="boundary-cards">
-                <div class="b-card"><strong>Real Tool Routing</strong><span>Calls live Open-Meteo APIs, ML training endpoints, anomaly scans, and risk rules directly.</span></div>
-                <div class="b-card"><strong>Context-Aware Memory</strong><span>Remembers previous cities &amp; comparisons for follow-ups like "Compare it with Karur" or "Explain the difference".</span></div>
-                <div class="b-card"><strong>Speech-to-Text / TTS</strong><span>Uses your browser's Web Speech API when available; typed chat always works as fallback.</span></div>
-                <div class="b-card"><strong>Grounded Engine</strong><span>Uses factual backend templates when no external LLM key is configured — zero fabricated predictions.</span></div>
+                <div class="b-card"><strong>Context-Aware</strong><span>Try: "Weather in Chennai" → "Compare it with Karur" → "Explain the difference".</span></div>
+                <div class="b-card"><strong>Honest Grounding</strong><span>Queries live Open-Meteo &amp; ML models directly — zero fabricated answers.</span></div>
               </div>
             </div>
           </div>
@@ -576,6 +650,22 @@
             <article class="kpi-card glass-card"><span class="kpi-label">Avg Annual Rainfall</span><span class="kpi-value mono text-cyan" id="caAnnualRain">—</span><span class="kpi-meta" id="caObsCount">—</span></article>
             <article class="kpi-card glass-card"><span class="kpi-label">Linear Temp Trend</span><span class="kpi-value mono text-amber" id="caSlope">—</span><span class="kpi-meta">Short-archive OLS slope</span></article>
             <article class="kpi-card glass-card"><span class="kpi-label">Observed Extremes</span><span class="kpi-value kpi-value-sm mono" id="caExtremes">—</span><span class="kpi-meta" id="caExtremesMeta">—</span></article>
+          </div>
+
+          <div class="grid-main-side">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div><h2 class="panel-title">Climate Anomaly Heatmap (Year × Month)</h2><p class="panel-desc">Monthly mean temperature deviation (°C) relative to same-month archive normal.</p></div>
+                <span class="badge badge-amber">RdBu Diverging</span>
+              </div>
+              <div id="chartAnomalyHeatmap" class="chart-box"></div>
+            </div>
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div><h2 class="panel-title">Annual Rainfall Deviation</h2><p class="panel-desc">Surplus (+) or deficit (−) mm relative to archive annual average.</p></div>
+              </div>
+              <div id="chartRainDev" class="chart-box"></div>
+            </div>
           </div>
 
           <div class="panel glass-card">
@@ -677,9 +767,16 @@
             </div>
           </div>
           <div class="grid-equal">
-            <div class="panel glass-card"><h2 class="panel-title">Feature Importance Breakdown</h2><div id="chartFeatureImp" class="chart-box chart-tall"></div></div>
-            <div class="panel glass-card"><h2 class="panel-title">Evaluation Run History (SQLite)</h2><div class="table-wrap"><table class="data-table" id="runsHistoryTable"><thead><tr><th>Location</th><th>Target</th><th>Best Model</th><th class="num">RMSE</th><th class="num">R²</th></tr></thead><tbody></tbody></table></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Global Feature Importance Breakdown</h2><div id="chartFeatureImp" class="chart-box chart-tall"></div></div>
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div><h2 class="panel-title">Local Feature Contributions (Latest Prediction)</h2><p class="panel-desc">Signed sensitivity push (+ warmer/wetter, − cooler/drier) relative to archive mean. Not causal proof.</p></div>
+                <span class="badge badge-cyan">SHAP-Style</span>
+              </div>
+              <div id="chartLocalContrib" class="chart-box chart-tall"></div>
+            </div>
           </div>
+          <div class="panel glass-card"><h2 class="panel-title">Evaluation Run History (SQLite)</h2><div class="table-wrap"><table class="data-table" id="runsHistoryTable"><thead><tr><th>Location</th><th>Target</th><th>Best Model</th><th class="num">RMSE</th><th class="num">R²</th></tr></thead><tbody></tbody></table></div></div>
         </section>
 
         <!-- What-if Sensitivity Simulator (MODULE 11) -->

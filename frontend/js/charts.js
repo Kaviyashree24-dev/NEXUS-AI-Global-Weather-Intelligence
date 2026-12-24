@@ -149,3 +149,122 @@ const NexusCharts = {
     }), { responsive: true, displayModeBar: false });
   },
 };
+
+/* ----- Grand Finale Advanced Chart Renderers ----- */
+NexusCharts.renderHourly24 = function (hourly) {
+  if (!hourly || !hourly.length) return;
+  const times = hourly.map((h) => h.time);
+  Plotly.newPlot("chartHourly24", [
+    {
+      x: times,
+      y: hourly.map((h) => h.temperature),
+      mode: "lines+markers",
+      fill: "tozeroy",
+      fillcolor: "rgba(34,211,238,0.12)",
+      name: "Temp (°C)",
+      line: { color: "#22d3ee", width: 2.5 },
+      marker: { size: 5 },
+      yaxis: "y",
+    },
+    {
+      x: times,
+      y: hourly.map((h) => h.pressure),
+      mode: "lines",
+      name: "Pressure (hPa)",
+      line: { color: "#f59e0b", width: 2, dash: "dot" },
+      yaxis: "y2",
+    },
+  ], this.baseLayout({
+    margin: { l: 46, r: 52, t: 18, b: 36 },
+    yaxis: { title: "Temp (°C)", gridcolor: "rgba(148,163,184,0.12)" },
+    yaxis2: { title: "hPa", overlaying: "y", side: "right", showgrid: false, tickfont: { size: 11, color: "#f59e0b" } },
+  }), this.config);
+
+  Plotly.newPlot("chartPrecipProb", [
+    {
+      x: times,
+      y: hourly.map((h) => h.precip_probability ?? 0),
+      type: "bar",
+      name: "Rain Prob (%)",
+      marker: { color: "rgba(56,189,248,0.78)" },
+    },
+  ], this.baseLayout({
+    margin: { l: 40, r: 10, t: 14, b: 26 },
+    yaxis: { title: "Rain %", range: [0, 100], gridcolor: "rgba(148,163,184,0.1)" },
+    showlegend: false,
+  }), { responsive: true, displayModeBar: false });
+
+  Plotly.newPlot("chartWind24", [
+    {
+      x: times,
+      y: hourly.map((h) => h.wind_speed ?? 0),
+      mode: "lines",
+      fill: "tozeroy",
+      fillcolor: "rgba(16,185,129,0.14)",
+      name: "Wind (km/h)",
+      line: { color: "#10b981", width: 2 },
+    },
+  ], this.baseLayout({
+    margin: { l: 40, r: 10, t: 14, b: 26 },
+    yaxis: { title: "km/h", gridcolor: "rgba(148,163,184,0.1)" },
+    showlegend: false,
+  }), { responsive: true, displayModeBar: false });
+};
+
+NexusCharts.renderAnomalyHeatmap = function (hm) {
+  if (!hm || !hm.years || !hm.years.length) return;
+  Plotly.newPlot("chartAnomalyHeatmap", [{
+    type: "heatmap",
+    x: hm.months,
+    y: hm.years.map(String),
+    z: hm.z,
+    colorscale: [
+      [0.0, "#1d4ed8"],
+      [0.3, "#38bdf8"],
+      [0.5, "#0f172a"],
+      [0.7, "#f59e0b"],
+      [1.0, "#dc2626"],
+    ],
+    zmid: 0,
+    colorbar: { title: "Δ°C", tickfont: { color: "#cbd5e1", size: 11 }, titlefont: { color: "#cbd5e1", size: 11 } },
+    hovertemplate: "%{y} %{x}: <b>%{z:+.2f}°C</b><extra></extra>",
+  }], this.baseLayout({
+    margin: { l: 48, r: 22, t: 12, b: 32 },
+    hovermode: "closest",
+    yaxis: { autorange: "reversed", gridcolor: "rgba(0,0,0,0)" },
+  }), this.config);
+};
+
+NexusCharts.renderRainDev = function (arr) {
+  if (!arr || !arr.length) return;
+  Plotly.newPlot("chartRainDev", [{
+    type: "bar",
+    x: arr.map((r) => String(r.year)),
+    y: arr.map((r) => r.deviation_mm),
+    marker: { color: arr.map((r) => (r.deviation_mm >= 0 ? "#22d3ee" : "#f59e0b")) },
+    text: arr.map((r) => `${r.deviation_mm >= 0 ? "+" : ""}${r.deviation_mm} mm`),
+    textposition: "outside",
+    textfont: { color: "#cbd5e1", size: 11 },
+  }], this.baseLayout({
+    hovermode: "closest",
+    yaxis: { title: "Δ Rainfall (mm)", gridcolor: "rgba(148,163,184,0.12)", zerolinecolor: "#94a3b8" },
+  }), this.config);
+};
+
+NexusCharts.renderLocalContributions = function (items, unit) {
+  if (!items || !items.length) return;
+  const top = [...items].slice(0, 10).reverse();
+  Plotly.newPlot("chartLocalContrib", [{
+    type: "bar",
+    orientation: "h",
+    x: top.map((i) => i.impact),
+    y: top.map((i) => i.label),
+    marker: { color: top.map((i) => (i.impact >= 0 ? "#f59e0b" : "#38bdf8")) },
+    hovertemplate: "%{y}: <b>%{x:+.3f} " + unit + "</b><extra></extra>",
+  }], this.baseLayout({
+    margin: { l: 185, r: 22, t: 14, b: 38 },
+    hovermode: "closest",
+    xaxis: { title: `Signed Push (${unit})`, gridcolor: "rgba(148,163,184,0.12)", zerolinecolor: "#cbd5e1" },
+    yaxis: { gridcolor: "rgba(0,0,0,0)" },
+  }), this.config);
+};

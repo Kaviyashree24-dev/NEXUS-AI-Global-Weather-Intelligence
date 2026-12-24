@@ -91,11 +91,13 @@ def test_auth_lifecycle_and_authorization(client: TestClient):
 
 
 def test_live_weather_has_sunrise_sunset(client: TestClient):
-    r = client.get("/api/weather/live?lat=10.9601&lon=78.0766&name=Karur&country=India")
+    r = client.get("/api/weather/live?lat=10.9601&lon=78.0766&name=Karur&country=India&refresh=true")
     assert r.status_code == 200
-    cur = r.json()["current"]
+    body = r.json()
+    cur = body["current"]
     assert cur["temperature"] is not None
     assert cur["sunrise"] is not None and cur["sunset"] is not None
+    assert len(body.get("hourly_24h", [])) == 24
 
 
 def test_ml_forecast_persistence_and_whatif(client: TestClient):
@@ -108,6 +110,9 @@ def test_ml_forecast_persistence_and_whatif(client: TestClient):
     assert body["train_rows"] > 0 and body["val_rows"] > 0 and body["test_rows"] > 0
     assert body["model_artifact"].endswith(".joblib")
     assert len(body["forecast"]) == 7
+    assert any(m.get("is_ensemble") for m in body["metrics"])
+    assert len(body.get("ensemble_weights", {})) == 3
+    assert len(body.get("local_contributions", [])) > 5
 
     # Persisted models endpoint lists saved artifact
     models = client.get("/api/ml/models").json()["models"]
@@ -128,7 +133,11 @@ def test_climate_analytics_date_filter_anomaly_risk_compare(client: TestClient):
     # Custom date filter
     ca = client.get("/api/climate/analytics?lat=10.9601&lon=78.0766&name=Karur&years=4&start_date=2024-01-01&end_date=2025-12-31")
     assert ca.status_code == 200
-    assert ca.json()["period"]["start"] >= "2024-01-01"
+    ca_body = ca.json()
+    assert ca_body["period"]["start"] >= "2024-01-01"
+    assert len(ca_body["anomaly_heatmap"]["months"]) == 12
+    assert len(ca_body["anomaly_heatmap"]["years"]) >= 1
+    assert len(ca_body["annual_rain_deviation"]) >= 1
 
     # Empty date range -> 400
     bad_ca = client.get("/api/climate/analytics?lat=10.9601&lon=78.0766&name=Karur&years=4&start_date=2099-01-01")
