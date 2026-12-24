@@ -14,36 +14,42 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
+  <link rel="manifest" href="/static/manifest.json" />
+  <meta name="theme-color" content="#040811" />
   <link rel="stylesheet" href="/static/css/styles.css" />
+  <link rel="stylesheet" href="/static/css/observatory.css" />
 </head>
 <body>
-  <!-- ================= MODULE 1: LANDING PAGE ================= -->
+  <div class="meridian-loader" id="meridianLoader" aria-hidden="true"></div>
+  <!-- ================= MODULE 1: LANDING PAGE (OBSERVATORY) ================= -->
   <div id="landingPage" class="landing-page">
     <header class="landing-nav">
       <div class="landing-nav-inner">
         <div class="brand-inline">
           <div class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
-              <circle cx="16" cy="16" r="12" stroke="#e2e8f0" stroke-width="1.6"/>
-              <ellipse cx="16" cy="16" rx="12" ry="5.5" stroke="#22d3ee" stroke-width="1.6"/>
-              <path d="M16 4v24" stroke="#94a3b8" stroke-width="1.1"/>
-              <circle cx="23" cy="11.5" r="2.4" fill="#38bdf8"/>
+              <circle cx="16" cy="16" r="11.5" stroke="#e8eef7" stroke-width="1.3" opacity="0.85"/>
+              <ellipse cx="16" cy="16" rx="11.5" ry="4.8" stroke="#38d9e8" stroke-width="1.4" transform="rotate(-18 16 16)"/>
+              <ellipse cx="16" cy="16" rx="11.5" ry="4.8" stroke="#9b8cff" stroke-width="1.1" opacity="0.8" transform="rotate(42 16 16)"/>
+              <circle cx="24" cy="12" r="2.1" fill="#38d9e8"/>
             </svg>
           </div>
           <div>
             <div class="brand-name">NEXUS AI</div>
-            <div class="brand-sub">Global Climate Intelligence</div>
+            <div class="brand-sub">Planetary Observatory</div>
           </div>
         </div>
         <nav class="landing-links" aria-label="Landing sections">
-          <a href="#features">Capabilities</a>
-          <a href="#tech">Architecture</a>
+          <a href="#climate-intel">Observatory</a>
+          <a href="#tiers">Access Tiers</a>
+          <a href="#capabilities">Capabilities</a>
           <a href="#about">About</a>
         </nav>
         <div class="landing-actions">
-          <button class="btn btn-ghost" id="landingLoginBtn">Log In</button>
-          <button class="btn btn-outline-cyan" id="landingSignupBtn">Sign Up</button>
-          <button class="btn btn-primary" id="landingExploreBtn">Explore Dashboard</button>
+          <button class="btn btn-ghost" id="landingLoginBtn">Sign In</button>
+          <button class="btn btn-ghost" id="landingAdminLoginBtn">Admin</button>
+          <button class="btn btn-outline-cyan" id="landingSignupBtn">Create Account</button>
+          <button class="btn btn-primary" id="landingExploreBtn">Explore</button>
         </div>
       </div>
     </header>
@@ -51,19 +57,15 @@
     <section class="hero">
       <div class="hero-inner">
         <div class="hero-copy">
-          <div class="eyebrow">OpenVerse National Hackathon · AI &amp; Climate Tech</div>
-          <h1 class="hero-title">Predict the Weather.<br/>Understand the Climate.<br/><span class="text-cyan">Prepare for Tomorrow.</span></h1>
+          <div class="eyebrow">Planetary Intelligence Observatory</div>
+          <h1 class="hero-title">Understand Our Planet.<br/>Predict Its Weather.<br/><span class="text-cyan">Explore Its Future.</span></h1>
           <p class="hero-desc">
-            NEXUS AI transforms live Open-Meteo NWP observations and multi-year ERA5 reanalysis archives into chronological machine-learning forecasts, Isolation Forest anomaly detection, explainable insights, what-if sensitivity experiments, and an English/Tamil voice-enabled weather assistant.
+            A global Earth observation and machine-learning climate platform covering all 7 continents — from Tokyo, London, Mumbai, and New York to Cape Town, São Paulo, Sydney, and Antarctica. Built on live Open-Meteo NWP, ERA5 archives, NASA POWER irradiance, chronological ML ensembles, and bilingual English/Tamil voice intelligence.
           </p>
           <div class="hero-ctas">
-            <button class="btn btn-primary btn-lg" id="heroExploreBtn">Launch Control Centre →</button>
-            <button class="btn btn-secondary btn-lg" id="heroVoiceBtn">Try Voice Assistant</button>
-          </div>
-          <div class="hero-stats">
-            <div><strong class="mono" id="heroStatStations">14 Stations</strong><span>Global Live Network</span></div>
-            <div><strong class="mono" id="heroStatArchive">70/15/15</strong><span>Chronological ML Split</span></div>
-            <div><strong class="mono" id="heroStatModels">4 Engines</strong><span>Linear · RF · XGB · Ens</span></div>
+            <button class="btn btn-primary btn-lg" id="heroExploreBtn">Explore Global Intelligence →</button>
+            <a class="btn btn-secondary btn-lg" href="#capabilities" id="heroCapabilitiesBtn">Explore Capabilities</a>
+            <button class="btn btn-violet btn-lg" id="heroVoiceBtn">Voice Assistant</button>
           </div>
         </div>
         <div class="hero-visual" aria-hidden="true">
@@ -71,87 +73,146 @@
             <canvas id="atmosCanvas" width="460" height="460"></canvas>
             <div class="orbit-ring orbit-1"></div>
             <div class="orbit-ring orbit-2"></div>
-            <img src="/static/assets/earth_hero.jpg" alt="Planet Earth from orbit" class="earth-hero-img" />
+            <img src="/static/assets/earth_hero.jpg" alt="Planet Earth from orbital observatory" class="earth-hero-img" />
             <div class="globe-float-tag tag-top">
-              <span class="mono">10.96°N · 78.08°E</span>
-              <small>Karur Primary Station</small>
+              <span class="mono">7 CONTINENTS</span>
+              <small>Live Coordinate Picking</small>
             </div>
             <div class="globe-float-tag tag-bottom">
-              <span class="mono text-cyan">ERA5 + NWP</span>
-              <small>Live Telemetry Pipeline</small>
+              <span class="mono text-violet">ML + ERA5 + NWP</span>
+              <small>Chronological Pipeline</small>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="features" class="landing-section">
-      <div class="section-head">
-        <h2>One Integrated Climate Intelligence Control Centre</h2>
-        <p>Every forecast, metric, and anomaly is computed live from real backend pipelines — never hardcoded numbers.</p>
+    <div class="telemetry-band" aria-label="Live observatory telemetry">
+      <div class="tele-item">
+        <small>Monitored Network</small>
+        <strong class="mono" id="heroStatStations">19 Stations</strong>
+        <span>All 7 continents + global click</span>
       </div>
-      <div class="feature-grid">
-        <article class="glass-card feature-card">
-          <h3>AI Weather Prediction Engine</h3>
-          <p>Trains Linear Regression, Random Forest, and XGBoost on historical daily ERA5 lags with strict chronological Train/Validation/Test splits and joblib persistence.</p>
-        </article>
-        <article class="glass-card feature-card">
-          <h3>NEXUS Voice &amp; Chat Assistant</h3>
-          <p>Context-aware conversational assistant supporting English &amp; Tamil speech-to-text, text-to-speech, and direct tool routing into live forecasts &amp; comparisons.</p>
-        </article>
-        <article class="glass-card feature-card">
-          <h3>Climate Analytics &amp; NASA POWER</h3>
-          <p>Interactive Plotly trends, custom date-range filtering, monthly climatology, seasonal breakdowns, temperature deviations, and solar irradiance reference.</p>
-        </article>
-        <article class="glass-card feature-card">
-          <h3>Anomaly &amp; Extreme Risk</h3>
-          <p>Dual-method Isolation Forest + same-month Z-score outlier detection paired with documented Low/Moderate/High risk indicators and official alert links.</p>
-        </article>
-        <article class="glass-card feature-card">
-          <h3>What-if Sensitivity Simulator</h3>
-          <p>Adjust lagged temperature, humidity, wind, pressure, and rainfall inputs to measure real model output shifts with clear scientific boundary warnings.</p>
-        </article>
-        <article class="glass-card feature-card">
-          <h3>Secure Auth &amp; Admin Monitor</h3>
-          <p>Scrypt-hashed accounts, saved locations, personal prediction history, dataset metadata, API health probes, and role-protected administrator controls.</p>
-        </article>
+      <div class="tele-item">
+        <small>ERA5 Cached Archive</small>
+        <strong class="mono text-cyan" id="heroStatArchive">—</strong>
+        <span>Daily SQLite observations</span>
+      </div>
+      <div class="tele-item">
+        <small>Evaluation Hygiene</small>
+        <strong class="mono text-violet">70 / 15 / 15</strong>
+        <span>Train / Validation / Test split</span>
+      </div>
+      <div class="tele-item">
+        <small>Data Integrity</small>
+        <strong class="mono text-emerald" id="heroStatModels">Live APIs</strong>
+        <span>Open-Meteo · NASA POWER</span>
+      </div>
+    </div>
+
+    <section id="climate-intel" class="landing-section">
+      <div class="obs-split">
+        <div>
+          <div class="obs-kicker">01 · Global Atmospheric Monitoring</div>
+          <h2>Every latitude, one spatial canvas.</h2>
+          <p>
+            Unlike single-city weather apps, NEXUS AI fuses worldwide station monitoring across Asia, Europe, North &amp; South America, Africa, Australia, and McMurdo Station in Antarctica with click-anywhere coordinate inspection. Toggle live temperature, rainfall, wind, and IDW interpolated heat fields directly over an Esri dark canvas.
+          </p>
+          <button class="btn btn-outline-cyan" id="landingMapJumpBtn">Open Planetary Map →</button>
+        </div>
+        <div class="obs-visual-frame">
+          <div class="obs-signal-row"><span>Telemetry Source</span><code>Open-Meteo NWP · Live</code></div>
+          <div class="obs-signal-row"><span>Solar Reference</span><code>NASA POWER Shortwave</code></div>
+          <div class="obs-signal-row"><span>Basemap Engine</span><code>Leaflet · Esri Dark Gray</code></div>
+          <div class="obs-signal-row"><span>Global Selection</span><code>Search · Continent · Lat/Lon</code></div>
+          <div class="obs-signal-row"><span>Spatial Outliers</span><code>Anomaly World Map</code></div>
+        </div>
+      </div>
+
+      <div class="obs-split reverse">
+        <div class="obs-visual-frame">
+          <div class="obs-signal-row"><span>Linear Regression</span><code class="text-violet">Interpretable Baseline</code></div>
+          <div class="obs-signal-row"><span>Random Forest</span><code class="text-violet">Bagged Lag Ensemble</code></div>
+          <div class="obs-signal-row"><span>XGBoost / GBR</span><code class="text-violet">Boosted Gradient Trees</code></div>
+          <div class="obs-signal-row"><span>NEXUS Ensemble</span><code class="text-cyan">Inv-Val-RMSE Weighted</code></div>
+          <div class="obs-signal-row"><span>Explainability</span><code class="text-emerald">SHAP-Style Local Delta</code></div>
+        </div>
+        <div>
+          <div class="obs-kicker violet">02 · Scientific Forecasting Engine</div>
+          <h2>Benchmarked ML, honestly separated from NWP.</h2>
+          <p>
+            Every forecast trains strictly chronologically to prevent future data leakage, scores MAE, RMSE, and R² on an unseen held-out test set, persists winning artifacts via <code>joblib</code>, and plots project ML predictions separately from Open-Meteo's operational numerical forecast.
+          </p>
+          <button class="btn btn-violet" id="landingMlJumpBtn">Launch AI Prediction Centre →</button>
+        </div>
       </div>
     </section>
 
-    <section id="tech" class="landing-section section-alt">
-      <div class="section-head">
-        <h2>System Architecture &amp; Scientific Integrity</h2>
-        <p>Designed around clear separation between operational NWP forecasts, statistical ML models, and historical climate normals.</p>
+    <section id="tiers" class="landing-section section-alt">
+      <div class="section-head" style="text-align:left;max-width:1280px;margin:0 auto 24px;">
+        <div class="obs-kicker violet">Enterprise SaaS Architecture</div>
+        <h2 style="margin-top:6px;">Tiered Access &amp; API Developer Hub</h2>
+        <p style="margin:8px 0 0;">Standard and Pro users explore visually in the browser. Upgraded Enterprise accounts unlock programmatic API keys, live endpoint testing, Python/cURL SDK snippets, and MLOps monitoring.</p>
       </div>
-      <div class="arch-strip">
-        <div class="arch-node"><span>01</span><strong>Data Sources</strong><small>Open-Meteo NWP · ERA5 Archive · NASA POWER</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><span>02</span><strong>FastAPI &amp; SQLite</strong><small>Caching · Auth · Scrypt · Audit Logs</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><span>03</span><strong>ML &amp; Analytics</strong><small>Scikit-learn · XGBoost · Joblib · Isolation Forest</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><span>04</span><strong>Observatory UI</strong><small>Plotly.js · Leaflet.js · Web Speech API</small></div>
+      <div style="overflow-x:auto;">
+        <table class="tier-table">
+          <thead>
+            <tr>
+              <th>Platform Capability</th>
+              <th>Standard (Free)</th>
+              <th>Professional (Pro)</th>
+              <th class="tier-ent">Enterprise (Upgraded)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Global Dashboard</td><td>Basic metrics &amp; 19 stations</td><td>Full telemetry + 24h trends</td><td>Multi-region workspace</td></tr>
+            <tr><td>Interactive World Map</td><td>Temperature &amp; Rainfall</td><td>Temp, Rain, Wind &amp; Heat Field</td><td>All layers + coordinate inspection</td></tr>
+            <tr><td>AI Prediction Centre</td><td>Up to 3-day forecasts</td><td>Up to 7-day ensemble</td><td>7-day ensemble + What-if lab</td></tr>
+            <tr><td>Climate Analytics</td><td>Basic monthly charts</td><td>Anomaly heatmaps &amp; NASA POWER</td><td>Full archive + spatial outliers</td></tr>
+            <tr><td>AI Voice Assistant</td><td>Standard EN queries</td><td>Unlimited EN + தமிழ் voice</td><td>Full EN + தமிழ் tool routing</td></tr>
+            <tr><td><strong>API Developer Hub</strong></td><td class="no">— No Access</td><td class="no">— No Access</td><td class="yes">✓ API Keys, Tester, SDKs &amp; MLOps</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="capabilities" class="landing-section">
+      <div class="section-head" style="text-align:left;max-width:1280px;margin:0 auto 22px;">
+        <div class="obs-kicker">Complete Observatory Modules</div>
+        <h2 style="margin-top:6px;">Built for Live Scientific Demonstration</h2>
+      </div>
+      <div class="cap-ledger">
+        <div class="cap-row"><span class="cap-num">01</span><span class="cap-name">Global Weather Dashboard</span><span class="cap-desc">Live 19-station snapshot, 7-continent filtering, click-anywhere coordinate telemetry, 24-hour trends, and 7-day NWP reference.</span><span class="cap-tag">Open-Meteo</span></div>
+        <div class="cap-row"><span class="cap-num">02</span><span class="cap-name">AI Prediction Centre</span><span class="cap-desc">Chronological 70/15/15 ML benchmark across temperature, max, min, and rainfall with empirical 80% uncertainty bands.</span><span class="cap-tag text-violet">Scikit-learn</span></div>
+        <div class="cap-row"><span class="cap-num">03</span><span class="cap-name">Climate Analytics</span><span class="cap-desc">Year × Month RdBu anomaly heatmap, annual rainfall deviations, seasonal comparisons, and NASA POWER solar irradiance.</span><span class="cap-tag">ERA5 Archive</span></div>
+        <div class="cap-row"><span class="cap-num">04</span><span class="cap-name">Spatial Anomaly Detection</span><span class="cap-desc">Isolation Forest and Z-score outlier scanning plotted alongside a worldwide spatial deviation map and transparent risk thresholds.</span><span class="cap-tag">Statistical</span></div>
+        <div class="cap-row"><span class="cap-num">05</span><span class="cap-name">Explainable AI &amp; What-If</span><span class="cap-desc">Global feature importances, signed local prediction deltas, and interactive sensitivity sliders clearly labeled as non-physical.</span><span class="cap-tag text-violet">SHAP-Style</span></div>
+        <div class="cap-row"><span class="cap-num">06</span><span class="cap-name">Bilingual Voice Assistant</span><span class="cap-desc">Multi-turn context-aware chat routing into real backend services with English &amp; Tamil Web Speech API STT/TTS.</span><span class="cap-tag">EN / தமிழ்</span></div>
+        <div class="cap-row"><span class="cap-num">07</span><span class="cap-name">Admin Console &amp; API Hub</span><span class="cap-desc">Server-side RBAC, user tier management, API health, system settings, SHA-256 hashed API keys, and live X-API-Key tester.</span><span class="cap-tag text-violet">RBAC / B2B</span></div>
       </div>
     </section>
 
     <section id="about" class="landing-section">
-      <div class="about-grid glass-card">
+      <div class="obs-split" style="border-bottom:0;padding-top:12px;">
         <div>
-          <h2>Built for OpenVerse National Hackathon</h2>
+          <div class="obs-kicker">B.Tech AI &amp; Data Science · Major Project</div>
+          <h2>Two-Member Engineering Team</h2>
           <p>
-            Developed by a two-member B.Tech Artificial Intelligence &amp; Data Science team to bridge the gap between raw meteorological feeds and transparent, explainable climate intelligence for farmers, researchers, students, and urban planners.
+            Engineered to transform scattered meteorological data into transparent, explainable climate intelligence for farmers, researchers, educators, urban planners, and enterprise integrators — without fabricated readings or opaque accuracy claims.
           </p>
         </div>
-        <div class="about-meta">
-          <div><strong>Member 1</strong><span>Python, FastAPI, Open-Meteo/NASA pipelines, ML models, SQLite &amp; Assistant routing</span></div>
-          <div><strong>Member 2</strong><span>Dark Observatory UI, Leaflet maps, Plotly analytics, Auth UX &amp; Voice integration</span></div>
+        <div class="obs-visual-frame">
+          <div class="obs-signal-row"><span><strong>Member 1</strong> · Backend &amp; AI</span><code>FastAPI · ML · SQLite · Auth</code></div>
+          <div class="obs-signal-row"><span><strong>Member 2</strong> · Observatory UI</span><code>Leaflet · Plotly · Voice · UX</code></div>
+          <div class="obs-signal-row"><span>Authentication</span><code>scrypt + HMAC + SHA-256 Keys</code></div>
+          <div class="obs-signal-row"><span>Scientific Boundary</span><code>Analytical · Not Official Alert</code></div>
         </div>
       </div>
     </section>
 
     <footer class="landing-footer">
-      <div><strong>NEXUS AI</strong> — Global Intelligent Weather Forecasting &amp; Climate Analytics Platform</div>
-      <div>Data: Open-Meteo (ERA5 / NWP) &amp; NASA POWER · Scientific analytical platform, not an official emergency warning service.</div>
+      <div><strong>NEXUS AI</strong> — Planetary Intelligence Observatory · Global Weather Prediction &amp; Climate Analytics</div>
+      <div>Sources: Open-Meteo (ERA5 / NWP) &amp; NASA POWER · Analytical platform, not an official emergency warning service.</div>
     </footer>
   </div>
 
@@ -184,8 +245,9 @@
       <div class="auth-form-pane">
         <button class="modal-close" id="authCloseBtn" aria-label="Close">&times;</button>
         <div class="auth-tabs">
-          <button class="auth-tab active" data-auth-tab="login" id="tabLogin">Log In</button>
+          <button class="auth-tab active" data-auth-tab="login" id="tabLogin">User Login</button>
           <button class="auth-tab" data-auth-tab="register" id="tabRegister">Sign Up</button>
+          <button class="auth-tab" data-auth-tab="admin" id="tabAdminLogin">Admin</button>
         </div>
         <h2 id="authModalTitle" class="modal-title">Sign in to NEXUS AI</h2>
         <p class="modal-sub">Access saved locations, prediction history, and personalized preferences.</p>
@@ -203,10 +265,30 @@
         </div>
         <button type="submit" class="btn btn-primary btn-full" id="loginSubmitBtn">Log In</button>
         <div class="demo-creds">
-          <small>Local hackathon demo accounts (pre-seeded in SQLite):</small>
+          <small>Local presentation accounts (pre-seeded in SQLite):</small>
           <div class="demo-btns">
             <button type="button" class="chip-btn" id="fillDemoUser">Fill Demo User</button>
             <button type="button" class="chip-btn" id="fillDemoAdmin">Fill Admin</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="adminLoginForm" class="auth-form hidden">
+        <div class="boundary-note warn-note" style="margin-bottom:4px;">
+          <strong>Protected Administrator Portal:</strong> Server verifies <code>role == "admin"</code> before issuing an admin token. Standard user accounts receive HTTP <code>403</code>.
+        </div>
+        <div class="form-field">
+          <label for="adminEmail">Admin Email</label>
+          <input type="email" id="adminEmail" required placeholder="admin@nexus-ai.local" autocomplete="username" />
+        </div>
+        <div class="form-field">
+          <label for="adminPassword">Admin Password</label>
+          <input type="password" id="adminPassword" required placeholder="Enter admin password" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="adminLoginSubmitBtn">Sign In to Admin Console</button>
+        <div class="demo-creds">
+          <div class="demo-btns">
+            <button type="button" class="chip-btn" id="fillAdminOnly">Fill Local Admin Credentials</button>
           </div>
         </div>
       </form>
@@ -298,6 +380,10 @@
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
           <span>Profile &amp; History</span>
         </button>
+        <button class="nav-item" data-view="developer" id="nav-developer">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M14 5l-4 14"/></svg>
+          <span>API Developer Hub</span>
+        </button>
         <button class="nav-item hidden" data-view="admin" id="nav-admin">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <span>Admin Console</span>
@@ -348,7 +434,7 @@
         <section class="view active" id="view-dashboard">
           <div class="kpi-grid">
             <article class="kpi-card glass-card">
-              <span class="kpi-label">Global Mean (14 Stations)</span>
+              <span class="kpi-label">Global Mean (19 Stations)</span>
               <span class="kpi-value mono" id="kpiGlobalAvg">—</span>
               <span class="kpi-meta" id="kpiGlobalAvgMeta">Loading live snapshot…</span>
             </article>
@@ -429,10 +515,19 @@
           <div class="panel glass-card">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Global Station Pulse (Live Snapshot)</h2>
-                <p class="panel-desc">Click any city card to inspect its live telemetry, forecasts, and climate archive.</p>
+                <h2 class="panel-title">Global Station Pulse (All 7 Continents)</h2>
+                <p class="panel-desc">Filter by continent or click anywhere on the world map above to inspect any coordinates on Earth.</p>
               </div>
-              <span class="badge badge-cyan">Live Feed</span>
+              <div class="map-controls-inline" id="continentFilters">
+                <button class="chip-btn active" data-continent="All">All</button>
+                <button class="chip-btn" data-continent="Asia">Asia</button>
+                <button class="chip-btn" data-continent="Europe">Europe</button>
+                <button class="chip-btn" data-continent="North America">N. America</button>
+                <button class="chip-btn" data-continent="South America">S. America</button>
+                <button class="chip-btn" data-continent="Africa">Africa</button>
+                <button class="chip-btn" data-continent="Australia">Australia</button>
+                <button class="chip-btn" data-continent="Antarctica">Antarctica</button>
+              </div>
             </div>
             <div class="city-cards-grid" id="globalCityCards"></div>
           </div>
@@ -703,6 +798,16 @@
           <div class="boundary-note">
             <strong>Scientific Distinction:</strong> A <em>statistical anomaly</em> means a measurement fell outside its historical baseline range. It does <strong>not</strong> by itself confirm a severe or official extreme weather event.
           </div>
+          <div class="panel glass-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Global Spatial Temperature Deviation Map</h2>
+                <p class="panel-desc">Live station offset (°C) relative to the monitored 19-station global mean. Click any marker to analyze its ERA5 outliers.</p>
+              </div>
+              <span class="badge badge-coral">Spatial Scan</span>
+            </div>
+            <div id="anomalyMap" class="anomaly-map-box"></div>
+          </div>
           <div class="panel glass-card"><h2 class="panel-title">Anomaly Detection Timeline (Last 365 Days)</h2><div id="chartAnomalies" class="chart-box chart-tall"></div></div>
           <div class="panel glass-card"><h2 class="panel-title">Climate Anomaly Reports</h2><div class="anomaly-list" id="anomalyReportsList"></div></div>
         </section>
@@ -735,11 +840,22 @@
                 <button class="btn btn-primary" id="runCompareBtn">Update Comparison</button>
               </div>
             </div>
+            <div class="inline-actions" style="margin-top:8px;">
+              <small class="muted">Quick presets:</small>
+              <button type="button" class="chip-btn" data-cmp-preset="global">London · Mumbai · Tokyo · New York</button>
+              <button type="button" class="chip-btn" data-cmp-preset="south">Cape Town · Sydney · São Paulo</button>
+              <button type="button" class="chip-btn" data-cmp-preset="dubai">Dubai · London · Singapore · Cairo</button>
+              <button type="button" class="chip-btn" data-cmp-preset="tn">Karur · Chennai · Coimbatore</button>
+            </div>
           </div>
           <div class="panel glass-card"><h2 class="panel-title">Live Conditions Comparison Matrix</h2><div class="table-wrap"><table class="data-table" id="compareTable"><thead><tr><th>Parameter</th></tr></thead><tbody></tbody></table></div></div>
           <div class="grid-equal">
             <div class="panel glass-card"><h2 class="panel-title">Monthly Rainfall Pattern Comparison</h2><div id="chartCompareRain" class="chart-box"></div></div>
             <div class="panel glass-card"><h2 class="panel-title">Monthly Mean Temperature Comparison</h2><div id="chartCompareTemp" class="chart-box"></div></div>
+          </div>
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">Live Humidity Comparison (%)</h2><div id="chartCompareHumidity" class="chart-box"></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Live Wind Speed Comparison (km/h)</h2><div id="chartCompareWind" class="chart-box"></div></div>
           </div>
         </section>
 
@@ -845,6 +961,10 @@
                 <form id="profileForm" class="profile-form">
                   <div class="form-field"><label for="pfName">Full Name</label><input id="pfName" type="text" required /></div>
                   <div class="form-field"><label for="pfEmail">Email</label><input id="pfEmail" type="email" disabled /></div>
+                  <div class="obs-signal-row" style="padding:10px 12px;border:1px solid var(--rule);border-radius:var(--radius-sm);background:#050b16;">
+                    <span>Access Tier: <strong id="pfPlanBadge" class="badge badge-cyan" style="margin-left:6px;">standard</strong></span>
+                    <button type="button" class="btn btn-violet btn-sm" id="pfOpenDevHubBtn">API Developer Hub →</button>
+                  </div>
                   <div class="grid-equal">
                     <div class="form-field"><label for="pfUnit">Unit</label><select id="pfUnit" class="select-input"><option value="C">Celsius (°C)</option><option value="F">Fahrenheit (°F)</option></select></div>
                     <div class="form-field"><label for="pfLang">Assistant Language</label><select id="pfLang" class="select-input"><option value="en-US">English</option><option value="ta-IN">Tamil (தமிழ்)</option></select></div>
@@ -870,26 +990,192 @@
           </div>
         </section>
 
-        <!-- Admin Console (MODULE 13) -->
+        <!-- Admin Console (MODULE 13 — Tabbed Enterprise Operations) -->
         <section class="view" id="view-admin">
           <div class="kpi-grid" id="adminKpis">
-            <article class="kpi-card glass-card"><span class="kpi-label">Registered Users</span><span class="kpi-value mono" id="adUsers">—</span></article>
-            <article class="kpi-card glass-card"><span class="kpi-label">Historical Rows</span><span class="kpi-value mono text-cyan" id="adHistRows">—</span></article>
-            <article class="kpi-card glass-card"><span class="kpi-label">Persisted Models</span><span class="kpi-value mono text-emerald" id="adModels">—</span></article>
-            <article class="kpi-card glass-card"><span class="kpi-label">Logged Errors</span><span class="kpi-value mono text-coral" id="adErrors">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Registered / Active</span><span class="kpi-value mono" id="adUsers">—</span><span class="kpi-meta" id="adActiveMeta">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Historical Rows</span><span class="kpi-value mono text-cyan" id="adHistRows">—</span><span class="kpi-meta">ERA5 SQLite archive</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Persisted Models</span><span class="kpi-value mono text-emerald" id="adModels">—</span><span class="kpi-meta">joblib artifacts</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Logged Errors</span><span class="kpi-value mono text-coral" id="adErrors">—</span><span class="kpi-meta">API &amp; runtime monitor</span></article>
           </div>
-          <div class="grid-equal">
-            <div class="panel glass-card"><h2 class="panel-title">API &amp; Integration Health</h2><div class="table-wrap"><table class="data-table" id="adminHealthTable"><thead><tr><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div></div>
-            <div class="panel glass-card"><h2 class="panel-title">Persisted ML Models (joblib)</h2><div class="table-wrap"><table class="data-table" id="adminModelsTable"><thead><tr><th>Location</th><th>Target</th><th>Model</th><th class="num">Size</th></tr></thead><tbody></tbody></table></div></div>
+
+          <div class="admin-tabs" id="adminTabs" role="tablist" aria-label="Admin sections">
+            <button type="button" class="admin-tab active" data-admin-pane="overview" role="tab">Overview</button>
+            <button type="button" class="admin-tab" data-admin-pane="users" role="tab">Users &amp; Tiers</button>
+            <button type="button" class="admin-tab" data-admin-pane="activity" role="tab">Activity</button>
+            <button type="button" class="admin-tab" data-admin-pane="monitoring" role="tab">Monitoring &amp; Logs</button>
+            <button type="button" class="admin-tab" data-admin-pane="settings" role="tab">Settings &amp; Sources</button>
           </div>
-          <div class="panel glass-card"><h2 class="panel-title">User Management</h2><div class="table-wrap"><table class="data-table" id="adminUsersTable"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table></div></div>
-          <div class="grid-equal">
-            <div class="panel glass-card"><h2 class="panel-title">Dataset Metadata</h2><div class="table-wrap"><table class="data-table" id="adminDatasetsTable"><thead><tr><th>Station</th><th>Range</th><th class="num">Rows</th></tr></thead><tbody></tbody></table></div></div>
-            <div class="panel glass-card"><h2 class="panel-title">Recent Error Logs</h2><div class="table-wrap"><table class="data-table" id="adminErrorsTable"><thead><tr><th>Endpoint</th><th>Status</th><th>Message</th></tr></thead><tbody></tbody></table></div></div>
+
+          <div class="admin-pane active" data-admin-content="overview">
+            <div class="grid-equal">
+              <div class="panel glass-card"><h2 class="panel-title">API &amp; Integration Health</h2><div class="table-wrap"><table class="data-table" id="adminHealthTable"><thead><tr><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div></div>
+              <div class="panel glass-card"><h2 class="panel-title">Persisted ML Models (joblib)</h2><div class="table-wrap"><table class="data-table" id="adminModelsTable"><thead><tr><th>Location</th><th>Target</th><th>Model</th><th class="num">Size</th></tr></thead><tbody></tbody></table></div></div>
+            </div>
+          </div>
+
+          <div class="admin-pane" data-admin-content="users">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div><h2 class="panel-title">User Accounts &amp; SaaS Access Tiers</h2><p class="panel-desc">Server-side RBAC: promote users to Enterprise to unlock the API Developer Hub, or deactivate accounts.</p></div>
+              </div>
+              <div class="table-wrap"><table class="data-table" id="adminUsersTable"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Plan Tier</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table></div>
+            </div>
+          </div>
+
+          <div class="admin-pane" data-admin-content="activity">
+            <div class="panel glass-card">
+              <h2 class="panel-title">Recent System Activity</h2>
+              <div class="activity-list" id="adminActivityList"></div>
+            </div>
+          </div>
+
+          <div class="admin-pane" data-admin-content="monitoring">
+            <div class="grid-equal">
+              <div class="panel glass-card"><h2 class="panel-title">Dataset Metadata</h2><div class="table-wrap"><table class="data-table" id="adminDatasetsTable"><thead><tr><th>Station</th><th>Range</th><th class="num">Rows</th></tr></thead><tbody></tbody></table></div></div>
+              <div class="panel glass-card"><h2 class="panel-title">Recent Error Logs</h2><div class="table-wrap"><table class="data-table" id="adminErrorsTable"><thead><tr><th>Endpoint</th><th>Status</th><th>Message</th></tr></thead><tbody></tbody></table></div></div>
+            </div>
+          </div>
+
+          <div class="admin-pane" data-admin-content="settings">
+            <div class="panel glass-card">
+              <h2 class="panel-title">System Settings &amp; Data Sources</h2>
+              <form id="adminSettingsForm" class="profile-form">
+                <div class="grid-equal">
+                  <div class="form-field"><label for="setCacheTtl">Live Cache TTL (sec)</label><input type="number" id="setCacheTtl" min="60" max="86400" value="900" /></div>
+                  <div class="form-field"><label for="setArchYears">Default Archive (yrs)</label><input type="number" id="setArchYears" min="2" max="8" value="4" /></div>
+                </div>
+                <div class="grid-equal">
+                  <div class="form-field"><label for="setHorizon">Default Horizon (days)</label><input type="number" id="setHorizon" min="1" max="7" value="7" /></div>
+                  <div class="form-field"><label for="setVoiceLang">Default Voice Lang</label><select id="setVoiceLang" class="select-input"><option value="en-US">English</option><option value="ta-IN">Tamil (தமிழ்)</option></select></div>
+                </div>
+                <div class="source-toggles">
+                  <label><input type="checkbox" id="srcOpenMeteo" checked /> Open-Meteo Forecast API</label>
+                  <label><input type="checkbox" id="srcEra5" checked /> Open-Meteo ERA5 Archive</label>
+                  <label><input type="checkbox" id="srcNasa" checked /> NASA POWER Solar API</label>
+                  <label><input type="checkbox" id="srcImd" /> IMD Official Alerts (requires key)</label>
+                </div>
+                <div class="form-field"><label for="setBanner">Optional Announcement Banner</label><input type="text" id="setBanner" placeholder="Leave blank for none" /></div>
+                <button type="submit" class="btn btn-primary btn-sm">Save System Settings</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- Enterprise API Developer Hub -->
+        <section class="view" id="view-developer">
+          <div id="devTierGate" class="dev-gate hidden">
+            <div class="obs-kicker violet">Enterprise Access Required</div>
+            <h2 style="margin:0;font-family:var(--font-display);font-size:24px;">Unlock the NEXUS AI API Developer Hub</h2>
+            <p id="devGateReason" style="margin:0;color:var(--ink-secondary);max-width:680px;line-height:1.6;">
+              Programmatic weather &amp; ML API access (API keys, SHA-256 token management, Python/cURL SDK snippets, live endpoint tester, and MLOps metrics) is reserved for upgraded <strong>Enterprise</strong> and <strong>Admin</strong> accounts.
+            </p>
+            <div class="boundary-note warn-note" style="margin:0;">
+              <strong>Academic Demo Note:</strong> Switching tiers uses <code>POST /api/account/upgrade</code> to simulate SaaS RBAC during project evaluation — no payment is collected.
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-violet" id="devUpgradeBtn">Upgrade to Enterprise (Academic Demo)</button>
+              <button type="button" class="btn btn-secondary" id="devLoginBtn">Sign In / Switch Account</button>
+            </div>
+          </div>
+
+          <div id="devHubContent" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+            <div class="kpi-grid">
+              <article class="kpi-card glass-card"><span class="kpi-label">Active API Keys</span><span class="kpi-value mono text-violet" id="devStatActiveKeys">—</span><span class="kpi-meta" id="devStatTotalKeys">—</span></article>
+              <article class="kpi-card glass-card"><span class="kpi-label">Total API Requests</span><span class="kpi-value mono text-cyan" id="devStatRequests">—</span><span class="kpi-meta">Authenticated via X-API-Key</span></article>
+              <article class="kpi-card glass-card"><span class="kpi-label">Models Available</span><span class="kpi-value mono text-emerald" id="devStatModels">—</span><span class="kpi-meta">Persisted joblib artifacts</span></article>
+              <article class="kpi-card glass-card"><span class="kpi-label">ML Engine Runtime</span><span class="kpi-value kpi-value-sm mono" id="devStatEngine">—</span><span class="kpi-meta">Boosted regressor backend</span></article>
+            </div>
+
+            <div class="panel glass-card" style="border-top-color:rgba(155,140,255,0.45);">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">API Key Management</h2>
+                  <p class="panel-desc">Raw <code>nx_live_...</code> keys are displayed once at creation. Only their SHA-256 hash is stored in SQLite.</p>
+                </div>
+                <span class="badge badge-violet">Enterprise B2B</span>
+              </div>
+              <form id="devCreateKeyForm" class="control-row" style="margin-bottom:12px;">
+                <div class="control-field" style="flex:1;min-width:220px;">
+                  <label for="devKeyName">Key Label</label>
+                  <input type="text" id="devKeyName" class="select-input" required minlength="2" maxlength="60" placeholder="e.g. AgriBot Production Feed" />
+                </div>
+                <div class="control-field" style="min-width:240px;">
+                  <label for="devKeyScopes">Scopes</label>
+                  <select id="devKeyScopes" class="select-input">
+                    <option value="weather:read,forecast:read,analytics:read">weather:read, forecast:read, analytics:read</option>
+                    <option value="weather:read">weather:read (Read-only)</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-violet">Generate API Key</button>
+              </form>
+
+              <div id="devKeyReveal" class="key-reveal hidden">
+                <div>
+                  <div style="font-size:11px;color:#34c794;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">Copy Once — Will Not Be Shown Again</div>
+                  <code id="devKeyRevealValue"></code>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="devCopyKeyBtn">Copy Key</button>
+                  <button type="button" class="chip-btn" id="devUseKeyBtn">Use in Tester</button>
+                </div>
+              </div>
+
+              <div class="table-wrap" style="margin-top:14px;">
+                <table class="data-table" id="devKeysTable">
+                  <thead><tr><th>Label</th><th>Prefix</th><th>Scopes</th><th class="num">Requests</th><th>Last Used</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody><tr><td colspan="7" class="muted center">No API keys created yet.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="grid-equal">
+              <div class="panel glass-card">
+                <h2 class="panel-title">Live Endpoint Tester</h2>
+                <p class="panel-desc">Execute a real request against <code>GET /api/developer/v1/weather</code> authenticated by your <code>X-API-Key</code>.</p>
+                <div class="profile-form" style="margin-top:10px;">
+                  <div class="form-field"><label for="devTestKey">X-API-Key</label><input type="text" id="devTestKey" placeholder="Paste nx_live_... token" autocomplete="off" /></div>
+                  <div class="grid-equal">
+                    <div class="form-field"><label for="devTestLat">Latitude</label><input type="number" step="0.0001" id="devTestLat" value="51.5072" /></div>
+                    <div class="form-field"><label for="devTestLon">Longitude</label><input type="number" step="0.0001" id="devTestLon" value="-0.1276" /></div>
+                  </div>
+                  <div class="form-field"><label for="devTestName">Location Label</label><input type="text" id="devTestName" value="London" /></div>
+                  <div class="inline-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="devRunTestBtn">Send Request</button>
+                    <span class="mono" id="devTestMeta" style="font-size:12px;color:var(--ink-muted);">Ready</span>
+                  </div>
+                  <pre class="code-slab" id="devTestOutput" style="max-height:240px;">// Live JSON response will appear here.</pre>
+                </div>
+              </div>
+
+              <div class="panel glass-card">
+                <h2 class="panel-title">SDK Integration Snippets</h2>
+                <p class="panel-desc">Drop-in examples for logistics, energy grids, agriculture, and automated risk pipelines.</p>
+                <div style="margin-top:10px;display:flex;flex-direction:column;gap:12px;">
+                  <div>
+                    <small class="mono" style="color:var(--ink-muted);">cURL</small>
+                    <pre class="code-slab" id="devCurlSnippet"></pre>
+                  </div>
+                  <div>
+                    <small class="mono" style="color:var(--ink-muted);">Python (requests)</small>
+                    <pre class="code-slab" id="devPythonSnippet"></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </main>
     </div>
+
+    <!-- Mobile App Bottom Navigation Bar (shown on phone/tablet widths) -->
+    <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile navigation">
+      <button type="button" class="mb-item active" data-view="dashboard"><span>🌍</span><small>Home</small></button>
+      <button type="button" class="mb-item" data-view="forecast"><span>📈</span><small>Predict</small></button>
+      <button type="button" class="mb-item" data-view="assistant"><span>🎙️</span><small>AI Voice</small></button>
+      <button type="button" class="mb-item" data-view="compare"><span>⚖️</span><small>Compare</small></button>
+      <button type="button" class="mb-item" data-view="profile"><span>👤</span><small>Profile</small></button>
+    </nav>
 
     <!-- Floating NEXUS AI Assistant Button & Slide-up Drawer -->
     <button class="assistant-fab" id="assistantFab" title="Open NEXUS AI Assistant" aria-label="Open NEXUS AI Voice & Chat Assistant">

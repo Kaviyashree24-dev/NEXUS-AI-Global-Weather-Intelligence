@@ -1,0 +1,17 @@
+{
+  "name": "NEXUS AI — Global Weather Intelligence",
+  "short_name": "NEXUS AI",
+  "description": "One Planet. Every Location. Intelligent Weather Predictions.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050b16",
+  "theme_color": "#06b6d4",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/static/assets/earth_hero.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

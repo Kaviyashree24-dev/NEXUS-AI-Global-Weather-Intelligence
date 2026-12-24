@@ -135,16 +135,43 @@ def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str,
     return user
 
 
+def require_enterprise(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    """FastAPI dependency requiring Enterprise plan tier or Admin role."""
+    if user.get("role") == "admin" or user.get("plan_tier") == "enterprise":
+        return user
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Enterprise tier required to access the API Developer Hub.",
+    )
+
+
+def generate_api_key() -> tuple[str, str, str]:
+    """Generate a cryptographically random API key. Returns (raw_key, prefix, sha256_hash)."""
+    raw = f"nx_live_{secrets.token_urlsafe(24)}"
+    prefix = raw[:14] + "…"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return raw, prefix, digest
+
+
+def hash_api_key(raw_key: str) -> str:
+    return hashlib.sha256(raw_key.strip().encode("utf-8")).hexdigest()
+
+
 def seed_default_accounts() -> None:
-    """Create initial admin and demo user accounts if missing."""
-    if not db.get_user_by_email(config.ADMIN_EMAIL):
-        db.create_user(
+    """Create initial admin (enterprise) and demo user (professional) accounts if missing."""
+    adm = db.get_user_by_email(config.ADMIN_EMAIL)
+    if not adm:
+        adm = db.create_user(
             full_name=config.ADMIN_NAME,
             email=config.ADMIN_EMAIL,
             password_hash=hash_password(config.ADMIN_PASSWORD),
             role="admin",
         )
-    if not db.get_user_by_email(config.DEMO_USER_EMAIL):
+    if adm and adm.get("plan_tier") != "enterprise":
+        db.update_user_plan_tier(adm["id"], "enterprise")
+
+    demo = db.get_user_by_email(config.DEMO_USER_EMAIL)
+    if not demo:
         demo = db.create_user(
             full_name=config.DEMO_USER_NAME,
             email=config.DEMO_USER_EMAIL,
@@ -152,5 +179,8 @@ def seed_default_accounts() -> None:
             role="user",
         )
         if demo:
-            db.add_saved_location(demo["id"], "Karur", "India", "Tamil Nadu", 10.9601, 78.0766)
-            db.add_saved_location(demo["id"], "Chennai", "India", "Tamil Nadu", 13.0827, 80.2707)
+            db.add_saved_location(demo["id"], "London", "United Kingdom", "England", 51.5074, -0.1278)
+            db.add_saved_location(demo["id"], "Tokyo", "Japan", "Tokyo", 35.6762, 139.6503)
+    if demo and demo.get("plan_tier") == "standard":
+        db.update_user_plan_tier(demo["id"], "professional")
+

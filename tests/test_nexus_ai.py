@@ -199,3 +199,124 @@ def test_spa_routes_served(client: TestClient):
     assert r.status_code == 200
     assert "NEXUS AI" in r.text
     assert client.get("/api/nonexistent").status_code == 404
+
+
+def test_seven_continents_and_admin_portal(client: TestClient):
+    # All 7 continents represented in global network
+    cities = client.get("/api/cities/curated").json()["cities"]
+    continents = {c.get("continent") for c in cities}
+    expected = {"Asia", "Europe", "North America", "South America", "Africa", "Australia", "Antarctica"}
+    assert expected.issubset(continents)
+    assert any(c["name"] == "McMurdo Station" for c in cities)
+    assert any(c["name"] == "Dubai" for c in cities)
+    assert any(c["name"] == "Cape Town" for c in cities)
+
+    # Regular user blocked from dedicated /api/auth/admin-login -> 403
+    bad_adm = client.post(
+        "/api/auth/admin-login",
+        json={"email": config.DEMO_USER_EMAIL, "password": config.DEMO_USER_PASSWORD},
+    )
+    assert bad_adm.status_code == 403
+
+    # Real admin login succeeds -> 200
+    adm = client.post(
+        "/api/auth/admin-login",
+        json={"email": config.ADMIN_EMAIL, "password": config.ADMIN_PASSWORD},
+    )
+    assert adm.status_code == 200
+    headers = {"Authorization": f"Bearer {adm.json()['token']}"}
+
+    # Activity feed works
+    act = client.get("/api/admin/activity", headers=headers)
+    assert act.status_code == 200
+    assert act.json()["active_users"] >= 1
+
+    # Settings read + update + restore
+    get_s = client.get("/api/admin/settings", headers=headers)
+    assert get_s.status_code == 200
+    upd_s = client.put(
+        "/api/admin/settings",
+        headers=headers,
+        json={"default_forecast_horizon": 5, "assistant_voice_default_lang": "ta-IN"},
+    )
+    assert upd_s.status_code == 200
+    assert upd_s.json()["settings"]["default_forecast_horizon"] == 5
+    # Restore clean defaults
+    client.put(
+        "/api/admin/settings",
+        headers=headers,
+        json={"default_forecast_horizon": 7, "assistant_voice_default_lang": "en-US"},
+    )
+
+
+def test_tiered_saas_and_developer_api_hub(client: TestClient):
+    # Public plan catalog + Observatory assets served
+    plans_resp = client.get("/api/plans")
+    assert plans_resp.status_code == 200
+    plan_ids = [p["id"] for p in plans_resp.json()["plans"]]
+    assert plan_ids == ["standard", "professional", "enterprise"]
+    assert client.get("/static/css/observatory.css").status_code == 200
+    assert client.get("/static/manifest.json").status_code == 200
+
+    # Unauthenticated blocked -> 401 (clear cookie left by prior admin test)
+    client.cookies.clear()
+    assert client.get("/api/developer/keys").status_code == 401
+    assert client.get("/api/developer/v1/weather?lat=51.5&lon=-0.1").status_code == 401
+
+    # Demo user starts as professional -> blocked from API Developer Hub (403)
+    login_resp = client.post(
+        "/api/auth/login",
+        json={"email": config.DEMO_USER_EMAIL, "password": config.DEMO_USER_PASSWORD},
+    )
+    assert login_resp.status_code == 200
+    user_hdrs = {"Authorization": f"Bearer {login_resp.json()['token']}"}
+    orig_tier = login_resp.json()["user"].get("plan_tier", "professional")
+    # Ensure starting non-enterprise
+    client.post("/api/account/upgrade", headers=user_hdrs, json={"plan_tier": "professional"})
+    assert client.get("/api/developer/keys", headers=user_hdrs).status_code == 403
+    assert client.get("/api/developer/metrics", headers=user_hdrs).status_code == 403
+
+    try:
+        # Upgrade demo user to enterprise -> unlocks Developer Hub
+        upg = client.post("/api/account/upgrade", headers=user_hdrs, json={"plan_tier": "enterprise"})
+        assert upg.status_code == 200
+        assert upg.json()["user"]["plan_tier"] == "enterprise"
+
+        # Create API key (201) -> raw key returned once
+        ck = client.post(
+            "/api/developer/keys",
+            headers=user_hdrs,
+            json={"name": "Pytest CI Key", "scopes": "weather:read"},
+        )
+        assert ck.status_code == 201
+        raw_key = ck.json()["api_key"]
+        key_id = ck.json()["key_record"]["id"]
+        assert raw_key.startswith("nx_live_")
+
+        # List keys never leaks raw secret
+        lk = client.get("/api/developer/keys", headers=user_hdrs)
+        assert lk.status_code == 200
+        assert raw_key not in str(lk.json())
+
+        # External B2B endpoint succeeds with X-API-Key and increments request_count (uses warm Karur cache)
+        ext = client.get("/api/developer/v1/weather?lat=10.9601&lon=78.0766&name=Karur", headers={"X-API-Key": raw_key})
+        assert ext.status_code == 200
+        assert ext.json()["api_version"] == "v1"
+        assert ext.json()["authenticated_key"] == "Pytest CI Key"
+
+        metrics = client.get("/api/developer/metrics", headers=user_hdrs)
+        assert metrics.status_code == 200
+        assert metrics.json()["metrics"]["total_requests"] >= 1
+
+        # Revoke key -> subsequent X-API-Key call rejected (403)
+        rv = client.delete(f"/api/developer/keys/{key_id}", headers=user_hdrs)
+        assert rv.status_code == 200
+        assert client.get(
+            "/api/developer/v1/weather?lat=10.9601&lon=78.0766&name=Karur",
+            headers={"X-API-Key": raw_key},
+        ).status_code == 403
+    finally:
+        # Restore original tier for clean seeded DB state
+        client.post("/api/account/upgrade", headers=user_hdrs, json={"plan_tier": orig_tier or "professional"})
+
+

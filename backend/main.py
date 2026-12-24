@@ -186,6 +186,26 @@ async def login(req: LoginRequest, response: Response) -> dict[str, Any]:
     return {"token": token, "expires_at": exp, "user": user_public}
 
 
+@app.post("/api/auth/admin-login")
+async def admin_login(req: LoginRequest, response: Response) -> dict[str, Any]:
+    """Separate protected administrator login enforcing server-side role == 'admin'."""
+    user_full = db.get_user_by_email(req.email, include_hash=True)
+    if not user_full or not auth.verify_password(req.password, user_full["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid administrator credentials.")
+    if not user_full.get("is_active", 1):
+        raise HTTPException(status_code=403, detail="This account has been deactivated.")
+    if user_full.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied: this portal requires administrator privileges.",
+        )
+    db.update_user_last_login(user_full["id"])
+    user_public = db.get_user_by_id(user_full["id"])
+    token, exp = auth.create_access_token(user_public["id"], user_public["email"], user_public["role"])
+    response.set_cookie("nexus_token", token, httponly=True, samesite="lax", max_age=config.TOKEN_EXPIRE_HOURS * 3600)
+    return {"token": token, "expires_at": exp, "user": user_public}
+
+
 @app.post("/api/auth/logout")
 async def logout(response: Response) -> dict[str, str]:
     response.delete_cookie("nexus_token")
@@ -559,6 +579,188 @@ async def admin_models(_: dict[str, Any] = Depends(auth.require_admin)) -> dict[
 @app.get("/api/admin/errors")
 async def admin_errors(_: dict[str, Any] = Depends(auth.require_admin)) -> dict[str, Any]:
     return {"errors": db.get_error_logs(limit=50)}
+
+
+@app.get("/api/admin/activity")
+async def admin_activity(_: dict[str, Any] = Depends(auth.require_admin)) -> dict[str, Any]:
+    return db.get_system_activity(limit=15)
+
+
+@app.get("/api/admin/settings")
+async def admin_get_settings(_: dict[str, Any] = Depends(auth.require_admin)) -> dict[str, Any]:
+    return {"settings": db.get_system_settings()}
+
+
+class SettingsUpdateRequest(BaseModel):
+    live_cache_ttl_seconds: Optional[int] = Field(None, ge=60, le=86400)
+    default_archive_years: Optional[int] = Field(None, ge=2, le=8)
+    default_forecast_horizon: Optional[int] = Field(None, ge=1, le=7)
+    enabled_sources: Optional[dict[str, bool]] = None
+    assistant_voice_default_lang: Optional[Literal["en-US", "ta-IN"]] = None
+    banner_notice: Optional[str] = Field(None, max_length=200)
+
+
+@app.put("/api/admin/settings")
+async def admin_update_settings(
+    req: SettingsUpdateRequest,
+    _: dict[str, Any] = Depends(auth.require_admin),
+) -> dict[str, Any]:
+    updates = {k: v for k, v in req.model_dump().items() if v is not None}
+    saved = db.update_system_settings(updates)
+    return {"settings": saved}
+
+
+# -------------------- Tiered SaaS Plans & Enterprise API Developer Hub --------------------
+
+class PlanUpgradeRequest(BaseModel):
+    plan_tier: Literal["standard", "professional", "enterprise"]
+
+
+class CreateApiKeyRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=60)
+    scopes: str = Field("weather:read,forecast:read,analytics:read", max_length=200)
+
+
+PLAN_CATALOG = [
+    {
+        "id": "standard",
+        "name": "Standard",
+        "price_label": "Free",
+        "tagline": "Essential global weather & exploration",
+        "features": {
+            "global_dashboard": "Basic metrics & 19 stations",
+            "map_layers": "Temperature & Rainfall",
+            "ml_horizon": "Up to 3-day forecasts",
+            "climate_analytics": "Basic monthly charts",
+            "voice_assistant": "Standard EN queries",
+            "api_developer_hub": False,
+        },
+    },
+    {
+        "id": "professional",
+        "name": "Professional",
+        "price_label": "Pro Tier",
+        "tagline": "Full research analytics & bilingual AI voice",
+        "features": {
+            "global_dashboard": "Full telemetry + 24h trends",
+            "map_layers": "Temp, Rain, Wind & Heat Field",
+            "ml_horizon": "Up to 7-day ensemble forecasts",
+            "climate_analytics": "Anomaly heatmaps & NASA POWER",
+            "voice_assistant": "Unlimited EN + தமிழ் voice",
+            "api_developer_hub": False,
+        },
+    },
+    {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "price_label": "Upgraded",
+        "tagline": "Programmatic API tokens, SDKs & MLOps monitoring",
+        "features": {
+            "global_dashboard": "Multi-region intelligence workspace",
+            "map_layers": "All layers + coordinate inspection",
+            "ml_horizon": "7-day ensemble + What-if lab",
+            "climate_analytics": "Full archive + anomaly exports",
+            "voice_assistant": "Full EN + தமிழ் tool routing",
+            "api_developer_hub": True,
+        },
+    },
+]
+
+
+@app.get("/api/plans")
+async def get_plans() -> dict[str, Any]:
+    return {"plans": PLAN_CATALOG}
+
+
+@app.post("/api/account/upgrade")
+async def upgrade_account_plan(
+    req: PlanUpgradeRequest,
+    user: dict[str, Any] = Depends(auth.get_current_user),
+) -> dict[str, Any]:
+    """Academic demo tier switcher allowing judges to test tiered API Developer Hub RBAC live."""
+    updated = db.update_user_plan_tier(user["id"], req.plan_tier)
+    if not updated:
+        raise HTTPException(status_code=400, detail="Invalid plan tier.")
+    return {
+        "user": updated,
+        "note": "Simulated academic billing tier update — no payment processed.",
+    }
+
+
+@app.patch("/api/admin/users/{user_id}/tier")
+async def admin_set_user_tier(
+    user_id: int,
+    req: PlanUpgradeRequest,
+    _: dict[str, Any] = Depends(auth.require_admin),
+) -> dict[str, Any]:
+    updated = db.update_user_plan_tier(user_id, req.plan_tier)
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found or invalid tier.")
+    return {"user": updated}
+
+
+@app.get("/api/developer/metrics")
+async def developer_metrics(user: dict[str, Any] = Depends(auth.require_enterprise)) -> dict[str, Any]:
+    return {
+        "metrics": db.get_developer_metrics(user["id"]),
+        "models_available": len(ml_engine.list_saved_models()),
+        "xgboost_enabled": ml_engine.HAS_XGBOOST,
+    }
+
+
+@app.get("/api/developer/keys")
+async def developer_list_keys(user: dict[str, Any] = Depends(auth.require_enterprise)) -> dict[str, Any]:
+    return {"keys": db.list_api_keys(user["id"])}
+
+
+@app.post("/api/developer/keys", status_code=status.HTTP_201_CREATED)
+async def developer_create_key(
+    req: CreateApiKeyRequest,
+    user: dict[str, Any] = Depends(auth.require_enterprise),
+) -> dict[str, Any]:
+    raw_key, prefix, digest = auth.generate_api_key()
+    record = db.create_api_key(user["id"], req.name, prefix, digest, req.scopes)
+    return {
+        "api_key": raw_key,
+        "key_record": record,
+        "warning": "Store this key securely now. Only its SHA-256 hash is kept and it will not be shown again.",
+    }
+
+
+@app.delete("/api/developer/keys/{key_id}")
+async def developer_revoke_key(
+    key_id: int,
+    user: dict[str, Any] = Depends(auth.require_enterprise),
+) -> dict[str, Any]:
+    ok = db.revoke_api_key(user["id"], key_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="API key not found.")
+    return {"revoked": True}
+
+
+@app.get("/api/developer/v1/weather")
+async def developer_v1_weather(
+    request: Request,
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    name: str = Query("API Query Location"),
+) -> dict[str, Any]:
+    """External B2B API endpoint authenticated via X-API-Key header."""
+    raw_key = request.headers.get("X-API-Key", "").strip()
+    if not raw_key:
+        raise HTTPException(status_code=401, detail="Missing X-API-Key header.")
+    key_info = db.verify_and_record_api_key(auth.hash_api_key(raw_key))
+    if not key_info:
+        raise HTTPException(status_code=403, detail="Invalid, revoked, or non-Enterprise API key.")
+    try:
+        live = await weather_client.fetch_live_weather(lat, lon, name=name)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream weather source unavailable: {exc}") from exc
+    return {
+        "api_version": "v1",
+        "authenticated_key": key_info["name"],
+        "data": live,
+    }
 
 
 # -------------------- Static Frontend --------------------

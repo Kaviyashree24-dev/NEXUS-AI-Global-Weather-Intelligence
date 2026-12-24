@@ -52,6 +52,19 @@ const NexusMap = {
     this.map.on("moveend zoomend", () => {
       if (this.heatEnabled) this._drawHeatOverlay();
     });
+    this.map.on("click", (e) => {
+      const lat = Math.round(e.latlng.lat * 100) / 100;
+      const lon = Math.round(e.latlng.lng * 100) / 100;
+      if (this.onSelectCity) {
+        this.onSelectCity({
+          name: `Point (${lat.toFixed(2)}, ${lon.toFixed(2)})`,
+          country: "Selected Coordinates",
+          admin1: "",
+          latitude: lat,
+          longitude: lon,
+        });
+      }
+    });
   },
 
   setLayer(mode) {

@@ -102,6 +102,40 @@ const NexusCharts = {
     Plotly.newPlot("chartCompareTemp", data.cities.map((c, i) => ({
       x: months, y: c.monthly_climatology.map((m) => m.temp_mean), mode: "lines+markers", name: c.name, line: { color: palette[i % palette.length], width: 2.5 },
     })), this.baseLayout({ yaxis: { title: "Mean Temp (°C)", gridcolor: "rgba(148,163,184,0.12)" } }), this.config);
+
+    if (document.getElementById("chartCompareHumidity")) {
+      Plotly.newPlot("chartCompareHumidity", [{
+        type: "bar",
+        x: data.cities.map((c) => c.name),
+        y: data.cities.map((c) => c.current.humidity ?? 0),
+        marker: { color: data.cities.map((_, i) => palette[i % palette.length]) },
+        text: data.cities.map((c) => `${c.current.humidity ?? "—"}%`),
+        textposition: "outside",
+        cliponaxis: false,
+        textfont: { color: "#cbd5e1" },
+      }], this.baseLayout({
+        margin: { l: 44, r: 16, t: 30, b: 36 },
+        hovermode: "closest",
+        yaxis: { title: "Humidity (%)", range: [0, 115], gridcolor: "rgba(148,163,184,0.12)" },
+      }), this.config);
+    }
+
+    if (document.getElementById("chartCompareWind")) {
+      Plotly.newPlot("chartCompareWind", [{
+        type: "bar",
+        x: data.cities.map((c) => c.name),
+        y: data.cities.map((c) => c.current.wind_speed ?? 0),
+        marker: { color: data.cities.map((_, i) => palette[i % palette.length]) },
+        text: data.cities.map((c) => `${c.current.wind_speed ?? "—"} km/h`),
+        textposition: "outside",
+        cliponaxis: false,
+        textfont: { color: "#cbd5e1" },
+      }], this.baseLayout({
+        margin: { l: 44, r: 16, t: 30, b: 36 },
+        hovermode: "closest",
+        yaxis: { title: "Wind (km/h)", gridcolor: "rgba(148,163,184,0.12)" },
+      }), this.config);
+    }
   },
 
   renderFeatureImportance(items) {
@@ -117,6 +151,7 @@ const NexusCharts = {
   },
 
   renderWhatIf(data) {
+    const maxVal = Math.max(data.baseline_prediction, data.simulated_prediction, 1);
     Plotly.newPlot("chartWhatIf", [{
       type: "bar",
       x: ["Baseline Model Output", "Simulated Input Output"],
@@ -124,10 +159,12 @@ const NexusCharts = {
       marker: { color: ["#64748b", "#22d3ee"] },
       text: [`${data.baseline_prediction} ${data.unit}`, `${data.simulated_prediction} ${data.unit}`],
       textposition: "outside",
-      textfont: { color: "#f1f5f9" },
+      cliponaxis: false,
+      textfont: { color: "#f1f5f9", size: 12 },
     }], this.baseLayout({
+      margin: { l: 48, r: 22, t: 34, b: 38 },
       hovermode: "closest",
-      yaxis: { title: `${data.unit}`, gridcolor: "rgba(148,163,184,0.12)" },
+      yaxis: { title: `${data.unit}`, range: [0, maxVal * 1.24], gridcolor: "rgba(148,163,184,0.12)" },
     }), this.config);
   },
 
@@ -237,17 +274,23 @@ NexusCharts.renderAnomalyHeatmap = function (hm) {
 
 NexusCharts.renderRainDev = function (arr) {
   if (!arr || !arr.length) return;
+  const vals = arr.map((r) => r.deviation_mm);
+  const lo = Math.min(0, ...vals);
+  const hi = Math.max(0, ...vals);
+  const pad = Math.max(40, (hi - lo) * 0.22);
   Plotly.newPlot("chartRainDev", [{
     type: "bar",
     x: arr.map((r) => String(r.year)),
-    y: arr.map((r) => r.deviation_mm),
-    marker: { color: arr.map((r) => (r.deviation_mm >= 0 ? "#22d3ee" : "#f59e0b")) },
-    text: arr.map((r) => `${r.deviation_mm >= 0 ? "+" : ""}${r.deviation_mm} mm`),
+    y: vals,
+    marker: { color: vals.map((v) => (v >= 0 ? "#22d3ee" : "#f59e0b")) },
+    text: vals.map((v) => `${v >= 0 ? "+" : ""}${v} mm`),
     textposition: "outside",
+    cliponaxis: false,
     textfont: { color: "#cbd5e1", size: 11 },
   }], this.baseLayout({
+    margin: { l: 52, r: 18, t: 32, b: 36 },
     hovermode: "closest",
-    yaxis: { title: "Δ Rainfall (mm)", gridcolor: "rgba(148,163,184,0.12)", zerolinecolor: "#94a3b8" },
+    yaxis: { title: "Δ Rainfall (mm)", range: [lo - pad * 0.6, hi + pad], gridcolor: "rgba(148,163,184,0.12)", zerolinecolor: "#94a3b8" },
   }), this.config);
 };
 

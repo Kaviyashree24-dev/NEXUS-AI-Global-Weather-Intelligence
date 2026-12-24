@@ -95,6 +95,9 @@ const NexusAPI = {
   login(email, password) {
     return this._fetchJson("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
   },
+  adminLogin(email, password) {
+    return this._fetchJson("/api/auth/admin-login", { method: "POST", body: JSON.stringify({ email, password }) });
+  },
   logout() { return this._fetchJson("/api/auth/logout", { method: "POST" }); },
   me() { return this._fetchJson("/api/auth/me"); },
 
@@ -117,7 +120,37 @@ const NexusAPI = {
   // Admin
   adminOverview() { return this._fetchJson("/api/admin/overview"); },
   adminUsers() { return this._fetchJson("/api/admin/users"); },
+  adminActivity() { return this._fetchJson("/api/admin/activity"); },
+  adminGetSettings() { return this._fetchJson("/api/admin/settings"); },
+  adminUpdateSettings(settings) {
+    return this._fetchJson("/api/admin/settings", { method: "PUT", body: JSON.stringify(settings) });
+  },
   adminSetUserStatus(id, is_active) {
     return this._fetchJson(`/api/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ is_active }) });
+  },
+  adminSetUserTier(id, plan_tier) {
+    return this._fetchJson(`/api/admin/users/${id}/tier`, { method: "PATCH", body: JSON.stringify({ plan_tier }) });
+  },
+
+  // Tiered SaaS Plans & Enterprise API Developer Hub
+  plans() { return this._fetchJson("/api/plans"); },
+  upgradePlan(plan_tier) {
+    return this._fetchJson("/api/account/upgrade", { method: "POST", body: JSON.stringify({ plan_tier }) });
+  },
+  devMetrics() { return this._fetchJson("/api/developer/metrics"); },
+  devListKeys() { return this._fetchJson("/api/developer/keys"); },
+  devCreateKey(name, scopes = "weather:read,forecast:read,analytics:read") {
+    return this._fetchJson("/api/developer/keys", { method: "POST", body: JSON.stringify({ name, scopes }) });
+  },
+  devRevokeKey(id) { return this._fetchJson(`/api/developer/keys/${id}`, { method: "DELETE" }); },
+  async devTestWeather(apiKey, lat, lon, name = "API Query Location") {
+    const p = new URLSearchParams({ lat, lon, name });
+    const t0 = performance.now();
+    const resp = await fetch(`/api/developer/v1/weather?${p}`, {
+      headers: { "X-API-Key": apiKey },
+    });
+    const latency_ms = Math.round(performance.now() - t0);
+    const body = await resp.json().catch(() => ({ detail: `HTTP ${resp.status}` }));
+    return { status: resp.status, ok: resp.ok, latency_ms, body };
   },
 };

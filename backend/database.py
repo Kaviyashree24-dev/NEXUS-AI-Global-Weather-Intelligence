@@ -158,6 +158,26 @@ def init_db() -> None:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS system_settings (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS api_keys (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    key_prefix TEXT NOT NULL,
+                    key_hash TEXT NOT NULL UNIQUE,
+                    scopes TEXT NOT NULL DEFAULT 'weather:read,forecast:read,analytics:read',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    request_count INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    last_used_at TEXT,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_hist_loc_date
                     ON historical_daily (location_key, obs_date);
                 CREATE INDEX IF NOT EXISTS idx_model_runs_loc
@@ -168,6 +188,8 @@ def init_db() -> None:
                     ON recent_searches (user_id, searched_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_assistant_session
                     ON assistant_messages (session_id, id ASC);
+                CREATE INDEX IF NOT EXISTS idx_api_keys_user
+                    ON api_keys (user_id, created_at DESC);
                 """
             )
 
@@ -176,6 +198,7 @@ def init_db() -> None:
             _ensure_column(conn, "model_runs", "val_rows", "INTEGER DEFAULT 0")
             _ensure_column(conn, "model_runs", "model_path", "TEXT DEFAULT ''")
             _ensure_column(conn, "model_runs", "forecast_json", "TEXT DEFAULT '[]'")
+            _ensure_column(conn, "users", "plan_tier", "TEXT NOT NULL DEFAULT 'standard'")
             conn.commit()
         finally:
             conn.close()
@@ -480,7 +503,7 @@ def list_all_users() -> list[dict[str, Any]]:
         try:
             rows = conn.execute(
                 """
-                SELECT id, full_name, email, role, preferred_unit, preferred_lang,
+                SELECT id, full_name, email, role, plan_tier, preferred_unit, preferred_lang,
                        default_city, is_active, created_at, last_login_at
                 FROM users
                 ORDER BY id ASC
@@ -788,6 +811,248 @@ def get_db_stats() -> dict[str, int]:
                 "users": int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]),
                 "assistant_messages": int(conn.execute("SELECT COUNT(*) FROM assistant_messages").fetchone()[0]),
                 "error_logs": int(conn.execute("SELECT COUNT(*) FROM error_logs").fetchone()[0]),
+            }
+        finally:
+            conn.close()
+
+
+# -------------------- System Settings & Activity (Admin) --------------------
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "live_cache_ttl_seconds": 900,
+    "default_archive_years": 4,
+    "default_forecast_horizon": 7,
+    "enabled_sources": {
+        "open_meteo_forecast": True,
+        "open_meteo_era5": True,
+        "nasa_power": True,
+        "imd_official_alerts": False,
+    },
+    "assistant_voice_default_lang": "en-US",
+    "banner_notice": "",
+}
+
+
+def get_system_settings() -> dict[str, Any]:
+    merged = dict(DEFAULT_SETTINGS)
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            rows = conn.execute("SELECT key, value_json FROM system_settings").fetchall()
+            for r in rows:
+                try:
+                    merged[r["key"]] = json.loads(r["value_json"])
+                except Exception:
+                    pass
+        finally:
+            conn.close()
+    return merged
+
+
+def update_system_settings(updates: dict[str, Any]) -> dict[str, Any]:
+    allowed = set(DEFAULT_SETTINGS.keys())
+    now = _now_iso()
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            for k, v in updates.items():
+                if k not in allowed:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO system_settings (key, value_json, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value_json = excluded.value_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (k, json.dumps(v), now),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    return get_system_settings()
+
+
+def get_system_activity(limit: int = 20) -> dict[str, Any]:
+    """Return real active user count, recent logins, prediction activity, and chat volume."""
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            active_users = int(conn.execute("SELECT COUNT(*) FROM users WHERE is_active = 1").fetchone()[0])
+            total_users = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+            recent_logins = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT full_name, email, role, last_login_at
+                    FROM users
+                    WHERE last_login_at IS NOT NULL
+                    ORDER BY last_login_at DESC
+                    LIMIT 8
+                    """
+                ).fetchall()
+            ]
+            recent_predictions = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT location_name, target, best_model, horizon_days, created_at
+                    FROM model_runs
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+            ]
+            recent_queries = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT role, intent, content, created_at
+                    FROM assistant_messages
+                    WHERE role = 'user'
+                    ORDER BY id DESC
+                    LIMIT 10
+                    """
+                ).fetchall()
+            ]
+            return {
+                "active_users": active_users,
+                "total_users": total_users,
+                "recent_logins": recent_logins,
+                "recent_predictions": recent_predictions,
+                "recent_queries": recent_queries,
+            }
+        finally:
+            conn.close()
+
+
+# -------------------- Plan Tiers & Enterprise API Keys --------------------
+
+VALID_TIERS = ("standard", "professional", "enterprise")
+
+
+def update_user_plan_tier(user_id: int, plan_tier: str) -> Optional[dict[str, Any]]:
+    tier = plan_tier.strip().lower()
+    if tier not in VALID_TIERS:
+        return None
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            conn.execute("UPDATE users SET plan_tier = ? WHERE id = ?", (tier, user_id))
+            conn.commit()
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return _public_user(row)
+        finally:
+            conn.close()
+
+
+def create_api_key(
+    user_id: int,
+    name: str,
+    key_prefix: str,
+    key_hash: str,
+    scopes: str = "weather:read,forecast:read,analytics:read",
+) -> dict[str, Any]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO api_keys (user_id, name, key_prefix, key_hash, scopes, is_active, request_count, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, 0, ?)
+                """,
+                (user_id, name.strip(), key_prefix, key_hash, scopes, _now_iso()),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT id, user_id, name, key_prefix, scopes, is_active, request_count, created_at, last_used_at FROM api_keys WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
+        finally:
+            conn.close()
+
+
+def list_api_keys(user_id: int) -> list[dict[str, Any]]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT id, user_id, name, key_prefix, scopes, is_active, request_count, created_at, last_used_at
+                FROM api_keys
+                WHERE user_id = ?
+                ORDER BY id DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def revoke_api_key(user_id: int, key_id: int) -> bool:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                "UPDATE api_keys SET is_active = 0 WHERE id = ? AND user_id = ?",
+                (key_id, user_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def verify_and_record_api_key(key_hash: str) -> Optional[dict[str, Any]]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT k.id, k.user_id, k.name, k.scopes, k.is_active, u.email, u.plan_tier, u.role, u.is_active AS user_active
+                FROM api_keys k
+                JOIN users u ON u.id = k.user_id
+                WHERE k.key_hash = ?
+                """,
+                (key_hash,),
+            ).fetchone()
+            if not row or not row["is_active"] or not row["user_active"]:
+                return None
+            if row["plan_tier"] != "enterprise" and row["role"] != "admin":
+                return None
+            conn.execute(
+                "UPDATE api_keys SET request_count = request_count + 1, last_used_at = ? WHERE id = ?",
+                (_now_iso(), row["id"]),
+            )
+            conn.commit()
+            return dict(row)
+        finally:
+            conn.close()
+
+
+def get_developer_metrics(user_id: int) -> dict[str, Any]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS total_keys,
+                       SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS active_keys,
+                       COALESCE(SUM(request_count), 0) AS total_requests
+                FROM api_keys
+                WHERE user_id = ?
+                """,
+                (user_id,),
+            ).fetchone()
+            return {
+                "total_keys": int(row["total_keys"] or 0),
+                "active_keys": int(row["active_keys"] or 0),
+                "total_requests": int(row["total_requests"] or 0),
+                "rate_limit_rpm": 120,
             }
         finally:
             conn.close()

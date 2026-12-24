@@ -34,22 +34,34 @@ def parse_coordinates(query: str) -> Optional[tuple[float, float]]:
         return (round(lat, 4), round(lon, 4))
     return None
 
-# Curated global cities (including Karur, Chennai, Coimbatore per demo scenario)
+# Curated worldwide weather stations spanning all 7 continents
 CURATED_CITIES: list[dict[str, Any]] = [
-    {"name": "Karur", "country": "India", "admin1": "Tamil Nadu", "latitude": 10.9601, "longitude": 78.0766, "timezone": "Asia/Kolkata"},
-    {"name": "Chennai", "country": "India", "admin1": "Tamil Nadu", "latitude": 13.0827, "longitude": 80.2707, "timezone": "Asia/Kolkata"},
-    {"name": "Coimbatore", "country": "India", "admin1": "Tamil Nadu", "latitude": 11.0168, "longitude": 76.9558, "timezone": "Asia/Kolkata"},
-    {"name": "Bengaluru", "country": "India", "admin1": "Karnataka", "latitude": 12.9716, "longitude": 77.5946, "timezone": "Asia/Kolkata"},
-    {"name": "Mumbai", "country": "India", "admin1": "Maharashtra", "latitude": 19.0760, "longitude": 72.8777, "timezone": "Asia/Kolkata"},
-    {"name": "New Delhi", "country": "India", "admin1": "Delhi", "latitude": 28.6139, "longitude": 77.2090, "timezone": "Asia/Kolkata"},
-    {"name": "Singapore", "country": "Singapore", "admin1": "Central", "latitude": 1.3521, "longitude": 103.8198, "timezone": "Asia/Singapore"},
-    {"name": "Tokyo", "country": "Japan", "admin1": "Tokyo", "latitude": 35.6762, "longitude": 139.6503, "timezone": "Asia/Tokyo"},
-    {"name": "London", "country": "United Kingdom", "admin1": "England", "latitude": 51.5074, "longitude": -0.1278, "timezone": "Europe/London"},
-    {"name": "New York", "country": "United States", "admin1": "New York", "latitude": 40.7128, "longitude": -74.0060, "timezone": "America/New_York"},
-    {"name": "Cairo", "country": "Egypt", "admin1": "Cairo", "latitude": 30.0444, "longitude": 31.2357, "timezone": "Africa/Cairo"},
-    {"name": "São Paulo", "country": "Brazil", "admin1": "São Paulo", "latitude": -23.5505, "longitude": -46.6333, "timezone": "America/Sao_Paulo"},
-    {"name": "Sydney", "country": "Australia", "admin1": "New South Wales", "latitude": -33.8688, "longitude": 151.2093, "timezone": "Australia/Sydney"},
-    {"name": "Reykjavik", "country": "Iceland", "admin1": "Capital Region", "latitude": 64.1466, "longitude": -21.9426, "timezone": "Atlantic/Reykjavik"},
+    # Asia
+    {"name": "Tokyo", "country": "Japan", "admin1": "Tokyo", "continent": "Asia", "latitude": 35.6762, "longitude": 139.6503, "timezone": "Asia/Tokyo"},
+    {"name": "Mumbai", "country": "India", "admin1": "Maharashtra", "continent": "Asia", "latitude": 19.0760, "longitude": 72.8777, "timezone": "Asia/Kolkata"},
+    {"name": "Dubai", "country": "United Arab Emirates", "admin1": "Dubai", "continent": "Asia", "latitude": 25.2048, "longitude": 55.2708, "timezone": "Asia/Dubai"},
+    {"name": "Singapore", "country": "Singapore", "admin1": "Central", "continent": "Asia", "latitude": 1.3521, "longitude": 103.8198, "timezone": "Asia/Singapore"},
+    {"name": "New Delhi", "country": "India", "admin1": "Delhi", "continent": "Asia", "latitude": 28.6139, "longitude": 77.2090, "timezone": "Asia/Kolkata"},
+    {"name": "Chennai", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 13.0827, "longitude": 80.2707, "timezone": "Asia/Kolkata"},
+    {"name": "Karur", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.9601, "longitude": 78.0766, "timezone": "Asia/Kolkata"},
+    {"name": "Coimbatore", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.0168, "longitude": 76.9558, "timezone": "Asia/Kolkata"},
+    # Europe
+    {"name": "London", "country": "United Kingdom", "admin1": "England", "continent": "Europe", "latitude": 51.5074, "longitude": -0.1278, "timezone": "Europe/London"},
+    {"name": "Paris", "country": "France", "admin1": "Île-de-France", "continent": "Europe", "latitude": 48.8566, "longitude": 2.3522, "timezone": "Europe/Paris"},
+    {"name": "Reykjavik", "country": "Iceland", "admin1": "Capital Region", "continent": "Europe", "latitude": 64.1466, "longitude": -21.9426, "timezone": "Atlantic/Reykjavik"},
+    # North America
+    {"name": "New York", "country": "United States", "admin1": "New York", "continent": "North America", "latitude": 40.7128, "longitude": -74.0060, "timezone": "America/New_York"},
+    {"name": "Toronto", "country": "Canada", "admin1": "Ontario", "continent": "North America", "latitude": 43.6532, "longitude": -79.3832, "timezone": "America/Toronto"},
+    # South America
+    {"name": "São Paulo", "country": "Brazil", "admin1": "São Paulo", "continent": "South America", "latitude": -23.5505, "longitude": -46.6333, "timezone": "America/Sao_Paulo"},
+    {"name": "Buenos Aires", "country": "Argentina", "admin1": "Buenos Aires", "continent": "South America", "latitude": -34.6037, "longitude": -58.3816, "timezone": "America/Argentina/Buenos_Aires"},
+    # Africa
+    {"name": "Cairo", "country": "Egypt", "admin1": "Cairo", "continent": "Africa", "latitude": 30.0444, "longitude": 31.2357, "timezone": "Africa/Cairo"},
+    {"name": "Cape Town", "country": "South Africa", "admin1": "Western Cape", "continent": "Africa", "latitude": -33.9249, "longitude": 18.4241, "timezone": "Africa/Johannesburg"},
+    # Australia / Oceania
+    {"name": "Sydney", "country": "Australia", "admin1": "New South Wales", "continent": "Australia", "latitude": -33.8688, "longitude": 151.2093, "timezone": "Australia/Sydney"},
+    # Antarctica
+    {"name": "McMurdo Station", "country": "Antarctica", "admin1": "Ross Island", "continent": "Antarctica", "latitude": -77.8419, "longitude": 166.6863, "timezone": "Antarctica/McMurdo"},
 ]
 
 WMO_CODES: dict[int, tuple[str, str]] = {
@@ -312,6 +324,7 @@ async def fetch_global_snapshot() -> list[dict[str, Any]]:
                 "name": city["name"],
                 "country": city["country"],
                 "admin1": city["admin1"],
+                "continent": city.get("continent", "Global"),
                 "latitude": city["latitude"],
                 "longitude": city["longitude"],
                 "timezone": raw.get("timezone", city["timezone"]),

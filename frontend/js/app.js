@@ -36,7 +36,8 @@ const VIEW_META = {
   insights: { title: "Explainable AI Insights", subtitle: "Feature importance, grounded explanations, and evaluation history." },
   whatif: { title: "What-if Sensitivity Simulator", subtitle: "Test how the trained ML model reacts to hypothetical input shifts." },
   profile: { title: "Profile & History", subtitle: "Saved locations, recent searches, preferences, and prediction records." },
-  admin: { title: "Administrator Console", subtitle: "Protected system monitor: users, datasets, models, API health & logs." },
+  developer: { title: "API Developer Hub", subtitle: "Enterprise B2B keys, live X-API-Key tester, SDK snippets & MLOps status." },
+  admin: { title: "Administrator Console", subtitle: "Protected system monitor: users, tiers, datasets, models, API health & logs." },
 };
 
 const state = {
@@ -116,9 +117,12 @@ function closeAuthModal() {
 function setAuthTab(tab) {
   document.getElementById("tabLogin").classList.toggle("active", tab === "login");
   document.getElementById("tabRegister").classList.toggle("active", tab === "register");
+  document.getElementById("tabAdminLogin")?.classList.toggle("active", tab === "admin");
   document.getElementById("loginForm").classList.toggle("hidden", tab !== "login");
   document.getElementById("registerForm").classList.toggle("hidden", tab !== "register");
-  document.getElementById("authModalTitle").textContent = tab === "login" ? "Sign in to NEXUS AI" : "Create your NEXUS AI Account";
+  document.getElementById("adminLoginForm")?.classList.toggle("hidden", tab !== "admin");
+  document.getElementById("authModalTitle").textContent =
+    tab === "admin" ? "Administrator Console Login" : tab === "register" ? "Create your NEXUS AI Account" : "Sign in to NEXUS AI";
   document.getElementById("authError").classList.add("hidden");
 }
 
@@ -126,7 +130,8 @@ function updateAuthUI() {
   const userMenu = document.getElementById("userMenu");
   const adminNav = document.getElementById("nav-admin");
   if (state.user) {
-    userMenu.innerHTML = `<button class="btn btn-secondary btn-sm" id="topbarProfileBtn">${escapeHtml(state.user.full_name.split(" ")[0])} (${escapeHtml(state.user.role)})</button>`;
+    const tier = state.user.role === "admin" ? "admin" : (state.user.plan_tier || "standard");
+    userMenu.innerHTML = `<button class="btn btn-secondary btn-sm" id="topbarProfileBtn">${escapeHtml(state.user.full_name.split(" ")[0])} <span class="badge ${tier === "enterprise" || tier === "admin" ? "badge-violet" : "badge-cyan"}" style="margin-left:4px;font-size:9.5px;padding:1px 6px;">${escapeHtml(tier)}</span></button>`;
     document.getElementById("topbarProfileBtn").onclick = () => switchView("profile");
     adminNav.classList.toggle("hidden", state.user.role !== "admin");
     const langSel = document.getElementById("assistantLang");
@@ -152,17 +157,20 @@ async function restoreSession() {
 function switchView(viewName) {
   if (!VIEW_META[viewName]) return;
   if (viewName === "admin" && state.user?.role !== "admin") {
-    toast("Administrator access required.", "error");
+    toast("Administrator access required. Please sign in via Admin Login.", "error");
+    openAuthModal("admin");
     return;
   }
   state.activeView = viewName;
   document.querySelectorAll(".nav-item").forEach((btn) => btn.classList.toggle("active", btn.dataset.view === viewName));
+  document.querySelectorAll(".mb-item").forEach((btn) => btn.classList.toggle("active", btn.dataset.view === viewName));
   document.querySelectorAll(".view").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${viewName}`));
   document.getElementById("pageTitle").textContent = VIEW_META[viewName].title;
   document.getElementById("pageSubtitle").textContent = VIEW_META[viewName].subtitle;
   document.getElementById("sidebar").classList.remove("open");
 
   if (viewName === "dashboard") NexusMap.invalidate();
+  if (viewName === "anomalies" && window._anomalyMap) setTimeout(() => window._anomalyMap.invalidateSize(), 120);
   if (viewName === "assistant") NexusAssistant.renderAll();
   loadViewData(viewName);
 }
@@ -191,10 +199,12 @@ async function selectCity(city, flyMap = true) {
 
 async function loadViewData(viewName, force = false) {
   const key = `${viewName}:${cityKey()}`;
-  if (!force && !["compare", "profile", "admin", "assistant", "whatif"].includes(viewName) && state.loadedForCity[key]) return;
+  if (!force && !["compare", "profile", "developer", "admin", "assistant", "whatif"].includes(viewName) && state.loadedForCity[key]) return;
 
   const sec = document.getElementById(`view-${viewName}`);
   sec?.querySelector(".view-error-banner")?.remove();
+  const loader = document.getElementById("meridianLoader");
+  if (loader) loader.classList.add("active");
 
   try {
     if (viewName === "dashboard") await loadDashboard(force);
@@ -206,6 +216,7 @@ async function loadViewData(viewName, force = false) {
     else if (viewName === "insights") await loadInsights();
     else if (viewName === "whatif") await loadWhatIf();
     else if (viewName === "profile") await loadProfile();
+    else if (viewName === "developer") await loadDeveloper();
     else if (viewName === "admin") await loadAdmin();
     state.loadedForCity[key] = true;
   } catch (err) {
@@ -217,6 +228,8 @@ async function loadViewData(viewName, force = false) {
       banner.querySelector("button").onclick = () => { banner.remove(); loadViewData(viewName, true); };
       sec.prepend(banner);
     }
+  } finally {
+    if (loader) loader.classList.remove("active");
   }
 }
 
@@ -240,25 +253,7 @@ async function loadDashboard(force = false) {
       document.getElementById("kpiWettestMeta").textContent = `${globalData.wettest.name}, ${globalData.wettest.country}`;
     }
     NexusMap.renderStations(state.globalCities, state.activeCity);
-
-    const pulseWrap = document.getElementById("globalCityCards");
-    if (pulseWrap) {
-      pulseWrap.innerHTML = state.globalCities.slice(0, 8).map((c, idx) => {
-        const isActive = c.name === state.activeCity.name;
-        return `
-          <button type="button" class="pulse-city-card ${isActive ? "active" : ""}" data-pulse-idx="${idx}">
-            <div class="pulse-city-top">
-              <span class="pulse-city-name">${escapeHtml(c.name)}</span>
-              <span class="pulse-city-temp">${c.temperature != null ? `${c.temperature.toFixed(1)}°` : "—"}</span>
-            </div>
-            <div class="pulse-city-meta">${escapeHtml(c.condition || "")} · RH ${c.humidity ?? "—"}%</div>
-            <div class="pulse-city-meta mono">Wind ${c.wind_speed ?? "—"} km/h · ${(c.precipitation_today || 0).toFixed(1)} mm</div>
-          </button>`;
-      }).join("");
-      pulseWrap.querySelectorAll("[data-pulse-idx]").forEach((btn) => {
-        btn.onclick = () => selectCity(state.globalCities[Number(btn.dataset.pulseIdx)], true);
-      });
-    }
+    window.renderPulseCards(state.activeContinent || "All");
   }
 
   const cur = liveData.current;
@@ -373,7 +368,42 @@ async function loadAnalytics() {
   }
 }
 
+async function renderAnomalyMap() {
+  const el = document.getElementById("anomalyMap");
+  if (!el || typeof L === "undefined") return;
+  if (!state.globalCities.length) {
+    try {
+      const snap = await NexusAPI.globalSnapshot();
+      state.globalCities = snap.cities || [];
+    } catch (_) { return; }
+  }
+  if (!window._anomalyMap) {
+    window._anomalyMap = L.map("anomalyMap", { center: [8, 15], zoom: 1, minZoom: 1, maxZoom: 8, worldCopyJump: true });
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; Esri", maxZoom: 16 }).addTo(window._anomalyMap);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, opacity: 0.65 }).addTo(window._anomalyMap);
+    window._anomalyMarkers = L.layerGroup().addTo(window._anomalyMap);
+  }
+  window._anomalyMarkers.clearLayers();
+  const temps = state.globalCities.map((c) => c.temperature).filter((v) => v != null);
+  const mean = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : 15;
+  state.globalCities.forEach((c) => {
+    if (c.temperature == null) return;
+    const diff = c.temperature - mean;
+    const color = diff >= 10 ? "#e55b5b" : diff >= 4 ? "#f0a542" : diff <= -10 ? "#7dd3fc" : diff <= -4 ? "#38d9e8" : "#34c794";
+    const isSel = Math.abs(c.latitude - state.activeCity.latitude) < 0.05 && Math.abs(c.longitude - state.activeCity.longitude) < 0.05;
+    const m = L.circleMarker([c.latitude, c.longitude], {
+      radius: isSel ? 11 : Math.min(13, Math.max(6, 6 + Math.abs(diff) * 0.22)),
+      fillColor: color, color: isSel ? "#fff" : "#070e1c", weight: isSel ? 2.5 : 1.2, fillOpacity: 0.88,
+    });
+    m.bindTooltip(`${c.name}: ${c.temperature.toFixed(1)}°C (${diff >= 0 ? "+" : ""}${diff.toFixed(1)}° vs global mean)`, { direction: "top" });
+    m.on("click", () => selectCity(c, false));
+    m.addTo(window._anomalyMarkers);
+  });
+  setTimeout(() => window._anomalyMap.invalidateSize(), 120);
+}
+
 async function loadAnomalies() {
+  renderAnomalyMap();
   const data = await NexusAPI.anomalies(state.activeCity, 4);
   document.getElementById("anTotalDays").textContent = data.total_days_scanned.toLocaleString();
   document.getElementById("anCount").textContent = data.total_anomalies.toLocaleString();
@@ -492,6 +522,12 @@ async function loadProfile() {
   const data = await NexusAPI.profile();
   document.getElementById("pfName").value = data.user.full_name;
   document.getElementById("pfEmail").value = data.user.email;
+  const pfBadge = document.getElementById("pfPlanBadge");
+  if (pfBadge) {
+    const tier = data.user.role === "admin" ? "admin (enterprise)" : (data.user.plan_tier || "standard");
+    pfBadge.textContent = tier;
+    pfBadge.className = `badge ${data.user.plan_tier === "enterprise" || data.user.role === "admin" ? "badge-violet" : "badge-cyan"}`;
+  }
   document.getElementById("pfUnit").value = data.user.preferred_unit || "C";
   document.getElementById("pfLang").value = data.user.preferred_lang || "en-US";
   document.getElementById("pfDefaultCity").value = data.user.default_city || "Karur";
@@ -526,12 +562,118 @@ async function loadProfile() {
     : `<tr><td colspan="6" class="muted center">Run a forecast while signed in to build your personal history.</td></tr>`;
 }
 
+function updateDevSnippets(apiKey = "nx_live_YOUR_API_KEY") {
+  const origin = window.location.origin;
+  const lat = document.getElementById("devTestLat")?.value || "51.5072";
+  const lon = document.getElementById("devTestLon")?.value || "-0.1276";
+  const name = encodeURIComponent(document.getElementById("devTestName")?.value || "London");
+  const curlEl = document.getElementById("devCurlSnippet");
+  const pyEl = document.getElementById("devPythonSnippet");
+  if (curlEl) {
+    curlEl.textContent = `curl -s "${origin}/api/developer/v1/weather?lat=${lat}&lon=${lon}&name=${name}" \\\n  -H "X-API-Key: ${apiKey}"`;
+  }
+  if (pyEl) {
+    pyEl.textContent = `import requests\n\nresp = requests.get(\n    "${origin}/api/developer/v1/weather",\n    params={"lat": ${lat}, "lon": ${lon}, "name": "${decodeURIComponent(name)}"},\n    headers={"X-API-Key": "${apiKey}"},\n    timeout=15,\n)\nprint(resp.json()["data"]["current"])`;
+  }
+}
+
+async function loadDeveloper() {
+  const gate = document.getElementById("devTierGate");
+  const content = document.getElementById("devHubContent");
+  const upgradeBtn = document.getElementById("devUpgradeBtn");
+  const reason = document.getElementById("devGateReason");
+
+  const hasAccess = state.user && (state.user.role === "admin" || state.user.plan_tier === "enterprise");
+  if (!hasAccess) {
+    gate.classList.remove("hidden");
+    content.classList.add("hidden");
+    if (!state.user) {
+      reason.innerHTML = `Sign in first, then upgrade your account to <strong>Enterprise</strong> (academic demo switch) to generate SHA-256 hashed API keys and test live B2B endpoints.`;
+      upgradeBtn.classList.add("hidden");
+    } else {
+      reason.innerHTML = `Your account (<strong>${escapeHtml(state.user.email)}</strong>) is currently on the <strong>${escapeHtml(state.user.plan_tier || "standard")}</strong> tier. Upgrade to <strong>Enterprise</strong> to unlock the API Developer Hub.`;
+      upgradeBtn.classList.remove("hidden");
+    }
+    return;
+  }
+
+  gate.classList.add("hidden");
+  content.classList.remove("hidden");
+  updateDevSnippets(document.getElementById("devTestKey")?.value.trim() || "nx_live_YOUR_API_KEY");
+
+  const [metricsRes, keysRes] = await Promise.all([NexusAPI.devMetrics(), NexusAPI.devListKeys()]);
+  const m = metricsRes.metrics || {};
+  document.getElementById("devStatActiveKeys").textContent = m.active_keys ?? 0;
+  document.getElementById("devStatTotalKeys").textContent = `${m.total_keys ?? 0} total issued`;
+  document.getElementById("devStatRequests").textContent = m.total_requests ?? 0;
+  document.getElementById("devStatModels").textContent = metricsRes.models_available ?? 0;
+  document.getElementById("devStatEngine").textContent = metricsRes.xgboost_enabled ? "XGBoost" : "GradientBoost";
+
+  const tbody = document.querySelector("#devKeysTable tbody");
+  tbody.innerHTML = keysRes.keys.length
+    ? keysRes.keys.map((k) => `
+      <tr>
+        <td><strong>${escapeHtml(k.name)}</strong></td>
+        <td class="mono">${escapeHtml(k.key_prefix)}…</td>
+        <td><small>${escapeHtml(k.scopes)}</small></td>
+        <td class="num mono">${k.request_count ?? 0}</td>
+        <td class="mono">${k.last_used_at ? escapeHtml(k.last_used_at.slice(0, 16).replace("T", " ")) : "Never"}</td>
+        <td><span class="badge ${k.is_active ? "badge-emerald" : "badge-coral"}">${k.is_active ? "Active" : "Revoked"}</span></td>
+        <td>${k.is_active ? `<button type="button" class="chip-btn" data-revoke-key="${k.id}">Revoke</button>` : "—"}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="7" class="muted center">No API keys created yet. Generate one above.</td></tr>`;
+
+  tbody.querySelectorAll("[data-revoke-key]").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await NexusAPI.devRevokeKey(Number(btn.dataset.revokeKey));
+        toast("API key revoked immediately.", "info");
+        loadDeveloper();
+      } catch (err) { toast(err.message, "error"); }
+    };
+  });
+}
+
 async function loadAdmin() {
-  const [ov, usersRes] = await Promise.all([NexusAPI.adminOverview(), NexusAPI.adminUsers()]);
-  document.getElementById("adUsers").textContent = ov.stats.users;
+  const [ov, usersRes, act, settingsRes] = await Promise.all([
+    NexusAPI.adminOverview(),
+    NexusAPI.adminUsers(),
+    NexusAPI.adminActivity(),
+    NexusAPI.adminGetSettings(),
+  ]);
+  document.getElementById("adUsers").textContent = `${act.total_users} / ${act.active_users}`;
+  const am = document.getElementById("adActiveMeta");
+  if (am) am.textContent = `${act.active_users} active accounts`;
   document.getElementById("adHistRows").textContent = ov.stats.historical_observations.toLocaleString();
   document.getElementById("adModels").textContent = ov.models.length;
   document.getElementById("adErrors").textContent = ov.stats.error_logs;
+
+  const actList = document.getElementById("adminActivityList");
+  if (actList) {
+    const items = [
+      ...act.recent_logins.map((l) => ({ label: `Login: ${l.full_name} (${l.role})`, time: (l.last_login_at || "").slice(0, 16).replace("T", " ") })),
+      ...act.recent_predictions.map((p) => ({ label: `ML Run: ${p.location_name} (${p.target}) · ${p.best_model.replace(" Regressor", "")}`, time: (p.created_at || "").slice(0, 16).replace("T", " ") })),
+      ...act.recent_queries.map((q) => ({ label: `AI Chat [${q.intent || "query"}]: ${q.content.slice(0, 42)}`, time: (q.created_at || "").slice(0, 16).replace("T", " ") })),
+    ].sort((a, b) => (b.time || "").localeCompare(a.time || "")).slice(0, 12);
+    actList.innerHTML = items.length
+      ? items.map((it) => `<div class="activity-item"><span>${escapeHtml(it.label)}</span><small>${escapeHtml(it.time)}</small></div>`).join("")
+      : `<p class="muted">No recent activity yet.</p>`;
+  }
+
+  const s = settingsRes.settings || {};
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el && v != null) el.value = v; };
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+  setVal("setCacheTtl", s.live_cache_ttl_seconds);
+  setVal("setArchYears", s.default_archive_years);
+  setVal("setHorizon", s.default_forecast_horizon);
+  setVal("setVoiceLang", s.assistant_voice_default_lang);
+  setVal("setBanner", s.banner_notice || "");
+  if (s.enabled_sources) {
+    setChk("srcOpenMeteo", s.enabled_sources.open_meteo_forecast);
+    setChk("srcEra5", s.enabled_sources.open_meteo_era5);
+    setChk("srcNasa", s.enabled_sources.nasa_power);
+    setChk("srcImd", s.enabled_sources.imd_official_alerts);
+  }
 
   document.querySelector("#adminHealthTable tbody").innerHTML = ov.api_health.map((h) =>
     `<tr><td>${escapeHtml(h.source)}</td><td><span class="badge ${h.status === "online" || h.configured ? "badge-emerald" : "badge-amber"}">${escapeHtml(h.status)}</span></td></tr>`
@@ -550,9 +692,22 @@ async function loadAdmin() {
     <tr>
       <td><strong>${escapeHtml(u.full_name)}</strong></td><td class="mono">${escapeHtml(u.email)}</td>
       <td><span class="badge ${u.role === "admin" ? "badge-cyan" : "badge-neutral"}">${escapeHtml(u.role)}</span></td>
+      <td>
+        <select class="select-input select-sm" data-tier-uid="${u.id}" aria-label="Plan tier for ${escapeHtml(u.email)}">
+          <option value="standard" ${u.plan_tier === "standard" ? "selected" : ""}>standard</option>
+          <option value="professional" ${u.plan_tier === "professional" ? "selected" : ""}>professional</option>
+          <option value="enterprise" ${u.plan_tier === "enterprise" ? "selected" : ""}>enterprise</option>
+        </select>
+      </td>
       <td><span class="badge ${u.is_active ? "badge-emerald" : "badge-coral"}">${u.is_active ? "Active" : "Disabled"}</span></td>
       <td><button class="chip-btn" data-toggle-uid="${u.id}" data-next="${u.is_active ? 0 : 1}">${u.is_active ? "Deactivate" : "Activate"}</button></td>
     </tr>`).join("");
+  document.querySelectorAll("[data-tier-uid]").forEach((sel) => sel.onchange = async () => {
+    try {
+      await NexusAPI.adminSetUserTier(Number(sel.dataset.tierUid), sel.value);
+      toast(`Plan tier updated to ${sel.value}.`, "success");
+    } catch (err) { toast(err.message, "error"); loadAdmin(); }
+  });
   document.querySelectorAll("[data-toggle-uid]").forEach((b) => b.onclick = async () => {
     try {
       await NexusAPI.adminSetUserStatus(Number(b.dataset.toggleUid), b.dataset.next === "1");
@@ -588,6 +743,33 @@ function setupSearch() {
   });
 }
 
+window.renderPulseCards = function (continent = "All") {
+  state.activeContinent = continent;
+  const pulseWrap = document.getElementById("globalCityCards");
+  if (!pulseWrap) return;
+  const list = continent === "All"
+    ? state.globalCities
+    : state.globalCities.filter((c) => (c.continent || "") === continent);
+  pulseWrap.innerHTML = list.length
+    ? list.map((c) => {
+      const idx = state.globalCities.indexOf(c);
+      const isActive = c.name === state.activeCity.name;
+      return `
+        <button type="button" class="pulse-city-card ${isActive ? "active" : ""}" data-pulse-idx="${idx}">
+          <div class="pulse-city-top">
+            <span class="pulse-city-name">${escapeHtml(c.name)}</span>
+            <span class="pulse-city-temp">${c.temperature != null ? `${c.temperature.toFixed(1)}°` : "—"}</span>
+          </div>
+          <div class="pulse-city-meta">${escapeHtml(c.continent || "")} · ${escapeHtml(c.condition || "")}</div>
+          <div class="pulse-city-meta mono">RH ${c.humidity ?? "—"}% · ${c.wind_speed ?? "—"} km/h</div>
+        </button>`;
+    }).join("")
+    : `<p class="muted">No stations in this filter yet.</p>`;
+  pulseWrap.querySelectorAll("[data-pulse-idx]").forEach((btn) => {
+    btn.onclick = () => selectCity(state.globalCities[Number(btn.dataset.pulseIdx)], true);
+  });
+};
+
 /* ----- Initialization ----- */
 async function init() {
   initAtmosphereCanvas();
@@ -597,15 +779,98 @@ async function init() {
   document.getElementById("landingExploreBtn").onclick = () => enterApp("dashboard");
   document.getElementById("heroExploreBtn").onclick = () => enterApp("dashboard");
   document.getElementById("heroVoiceBtn").onclick = () => enterApp("assistant");
+  document.getElementById("landingMapJumpBtn")?.addEventListener("click", () => enterApp("dashboard"));
+  document.getElementById("landingMlJumpBtn")?.addEventListener("click", () => enterApp("forecast"));
   document.getElementById("landingLoginBtn").onclick = () => openAuthModal("login");
+  document.getElementById("landingAdminLoginBtn")?.addEventListener("click", () => openAuthModal("admin"));
   document.getElementById("landingSignupBtn").onclick = () => openAuthModal("register");
   document.getElementById("backToLandingBtn").onclick = () => showLanding();
+
+  // Admin horizontal sub-tabs
+  document.querySelectorAll("#adminTabs .admin-tab").forEach((tab) => {
+    tab.onclick = () => {
+      document.querySelectorAll("#adminTabs .admin-tab").forEach((t) => t.classList.remove("active"));
+      document.querySelectorAll("#view-admin .admin-pane").forEach((p) => p.classList.remove("active"));
+      tab.classList.add("active");
+      document.querySelector(`#view-admin [data-admin-content="${tab.dataset.adminPane}"]`)?.classList.add("active");
+    };
+  });
+
+  // Profile -> Developer Hub shortcut
+  document.getElementById("pfOpenDevHubBtn")?.addEventListener("click", () => switchView("developer"));
+
+  // API Developer Hub controls
+  document.getElementById("devLoginBtn")?.addEventListener("click", () => openAuthModal("login"));
+  document.getElementById("devUpgradeBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await NexusAPI.upgradePlan("enterprise");
+      state.user = res.user;
+      updateAuthUI();
+      toast("Account upgraded to Enterprise (Academic Demo).", "success");
+      loadDeveloper();
+    } catch (err) { toast(err.message, "error"); }
+  });
+  let lastRevealedKey = "";
+  document.getElementById("devCreateKeyForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await NexusAPI.devCreateKey(
+        document.getElementById("devKeyName").value.trim(),
+        document.getElementById("devKeyScopes").value
+      );
+      lastRevealedKey = res.api_key;
+      document.getElementById("devKeyRevealValue").textContent = res.api_key;
+      document.getElementById("devKeyReveal").classList.remove("hidden");
+      document.getElementById("devKeyName").value = "";
+      toast("API key generated! Copy it now — shown once only.", "success");
+      loadDeveloper();
+    } catch (err) { toast(err.message, "error"); }
+  });
+  document.getElementById("devCopyKeyBtn")?.addEventListener("click", async () => {
+    if (!lastRevealedKey) return;
+    try { await navigator.clipboard.writeText(lastRevealedKey); toast("Copied API key.", "success"); }
+    catch (_) { toast("Select and copy the key manually.", "info"); }
+  });
+  document.getElementById("devUseKeyBtn")?.addEventListener("click", () => {
+    if (!lastRevealedKey) return;
+    document.getElementById("devTestKey").value = lastRevealedKey;
+    updateDevSnippets(lastRevealedKey);
+    toast("Key loaded into Live Tester.", "info");
+  });
+  ["devTestKey", "devTestLat", "devTestLon", "devTestName"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", () => {
+      updateDevSnippets(document.getElementById("devTestKey")?.value.trim() || "nx_live_YOUR_API_KEY");
+    });
+  });
+  document.getElementById("devRunTestBtn")?.addEventListener("click", async () => {
+    const key = document.getElementById("devTestKey").value.trim();
+    const meta = document.getElementById("devTestMeta");
+    const out = document.getElementById("devTestOutput");
+    if (!key) { toast("Paste an X-API-Key first.", "error"); return; }
+    meta.textContent = "Sending…";
+    try {
+      const r = await NexusAPI.devTestWeather(
+        key,
+        Number(document.getElementById("devTestLat").value),
+        Number(document.getElementById("devTestLon").value),
+        document.getElementById("devTestName").value.trim() || "API Query"
+      );
+      meta.textContent = `HTTP ${r.status} · ${r.latency_ms} ms`;
+      meta.style.color = r.ok ? "#34c794" : "#e55b5b";
+      out.textContent = JSON.stringify(r.body, null, 2);
+      if (r.ok) loadDeveloper();
+    } catch (err) {
+      meta.textContent = "Network Error";
+      out.textContent = String(err.message);
+    }
+  });
 
   // Auth Modal
   document.getElementById("authCloseBtn").onclick = closeAuthModal;
   document.getElementById("authBackdrop").onclick = closeAuthModal;
   document.getElementById("tabLogin").onclick = () => setAuthTab("login");
   document.getElementById("tabRegister").onclick = () => setAuthTab("register");
+  document.getElementById("tabAdminLogin")?.addEventListener("click", () => setAuthTab("admin"));
   document.getElementById("profileLoginCta").onclick = () => openAuthModal("login");
 
   document.getElementById("fillDemoUser").onclick = () => {
@@ -616,6 +881,10 @@ async function init() {
     document.getElementById("loginEmail").value = "admin@nexus-ai.local";
     document.getElementById("loginPassword").value = "NexusAdmin@2026";
   };
+  document.getElementById("fillAdminOnly")?.addEventListener("click", () => {
+    document.getElementById("adminEmail").value = "admin@nexus-ai.local";
+    document.getElementById("adminPassword").value = "NexusAdmin@2026";
+  });
 
   document.getElementById("loginForm").onsubmit = async (e) => {
     e.preventDefault();
@@ -627,6 +896,17 @@ async function init() {
       enterApp("dashboard"); toast(`Welcome back, ${res.user.full_name}!`, "success");
     } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
   };
+
+  document.getElementById("adminLoginForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById("authError");
+    errBox.classList.add("hidden");
+    try {
+      const res = await NexusAPI.adminLogin(document.getElementById("adminEmail").value, document.getElementById("adminPassword").value);
+      NexusAPI.setToken(res.token); state.user = res.user; updateAuthUI(); closeAuthModal();
+      enterApp("admin"); toast(`Admin portal unlocked: ${res.user.full_name}`, "success");
+    } catch (err) { errBox.textContent = err.message; errBox.classList.remove("hidden"); }
+  });
 
   document.getElementById("registerForm").onsubmit = async (e) => {
     e.preventDefault();
@@ -655,8 +935,55 @@ async function init() {
     state.user = res.user; updateAuthUI(); toast("Preferences saved.", "success");
   };
 
-  // App Nav & Controls
-  document.querySelectorAll(".nav-item").forEach((b) => b.onclick = () => switchView(b.dataset.view));
+  document.getElementById("adminSettingsForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await NexusAPI.adminUpdateSettings({
+        live_cache_ttl_seconds: Number(document.getElementById("setCacheTtl").value),
+        default_archive_years: Number(document.getElementById("setArchYears").value),
+        default_forecast_horizon: Number(document.getElementById("setHorizon").value),
+        assistant_voice_default_lang: document.getElementById("setVoiceLang").value,
+        banner_notice: document.getElementById("setBanner").value,
+        enabled_sources: {
+          open_meteo_forecast: document.getElementById("srcOpenMeteo").checked,
+          open_meteo_era5: document.getElementById("srcEra5").checked,
+          nasa_power: document.getElementById("srcNasa").checked,
+          imd_official_alerts: document.getElementById("srcImd").checked,
+        },
+      });
+      toast("System settings saved to SQLite.", "success");
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  // Continent Filters
+  document.querySelectorAll("#continentFilters [data-continent]").forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll("#continentFilters [data-continent]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      window.renderPulseCards(btn.dataset.continent);
+    };
+  });
+
+  // Global Compare Presets
+  const PRESETS = {
+    global: ["London", "Mumbai", "Tokyo", "New York"],
+    south: ["Cape Town", "Sydney", "São Paulo"],
+    dubai: ["Dubai", "London", "Singapore", "Cairo"],
+    tn: ["Karur", "Chennai", "Coimbatore"],
+  };
+  document.querySelectorAll("[data-cmp-preset]").forEach((btn) => {
+    btn.onclick = () => {
+      const names = PRESETS[btn.dataset.cmpPreset] || [];
+      const chosen = names.map((n) => state.curatedCities.find((c) => c.name === n)).filter(Boolean);
+      if (chosen.length >= 2) {
+        state.compareCities = chosen;
+        loadCompare();
+      }
+    };
+  });
+
+  // App Nav & Mobile Bottom Nav
+  document.querySelectorAll(".nav-item, .mb-item").forEach((b) => b.onclick = () => switchView(b.dataset.view));
   document.getElementById("menuBtn").onclick = () => document.getElementById("sidebar").classList.add("open");
   document.getElementById("sidebarClose").onclick = () => document.getElementById("sidebar").classList.remove("open");
   document.getElementById("refreshBtn").onclick = () => loadViewData(state.activeView, true);
