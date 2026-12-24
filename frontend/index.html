@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXUS AI — Global Intelligent Weather Forecasting &amp; Climate Analytics</title>
+  <meta name="description" content="NEXUS AI combines real-time global weather monitoring, chronological ML forecasting, climate analytics, anomaly detection, what-if sensitivity analysis, explainable AI, and an intelligent voice/chat assistant." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <!-- ================= MODULE 1: LANDING PAGE ================= -->
+  <div id="landingPage" class="landing-page">
+    <header class="landing-nav">
+      <div class="landing-nav-inner">
+        <div class="brand-inline">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <circle cx="16" cy="16" r="12" stroke="#e2e8f0" stroke-width="1.6"/>
+              <ellipse cx="16" cy="16" rx="12" ry="5.5" stroke="#22d3ee" stroke-width="1.6"/>
+              <path d="M16 4v24" stroke="#94a3b8" stroke-width="1.1"/>
+              <circle cx="23" cy="11.5" r="2.4" fill="#38bdf8"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">NEXUS AI</div>
+            <div class="brand-sub">Global Climate Intelligence</div>
+          </div>
+        </div>
+        <nav class="landing-links" aria-label="Landing sections">
+          <a href="#features">Capabilities</a>
+          <a href="#tech">Architecture</a>
+          <a href="#about">About</a>
+        </nav>
+        <div class="landing-actions">
+          <button class="btn btn-ghost" id="landingLoginBtn">Log In</button>
+          <button class="btn btn-outline-cyan" id="landingSignupBtn">Sign Up</button>
+          <button class="btn btn-primary" id="landingExploreBtn">Explore Dashboard</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow">OpenVerse National Hackathon · AI &amp; Climate Tech</div>
+          <h1 class="hero-title">Predict the Weather.<br/>Understand the Climate.<br/><span class="text-cyan">Prepare for Tomorrow.</span></h1>
+          <p class="hero-desc">
+            NEXUS AI transforms live Open-Meteo NWP observations and multi-year ERA5 reanalysis archives into chronological machine-learning forecasts, Isolation Forest anomaly detection, explainable insights, what-if sensitivity experiments, and an English/Tamil voice-enabled weather assistant.
+          </p>
+          <div class="hero-ctas">
+            <button class="btn btn-primary btn-lg" id="heroExploreBtn">Launch Control Centre →</button>
+            <button class="btn btn-secondary btn-lg" id="heroVoiceBtn">Try Voice Assistant</button>
+          </div>
+          <div class="hero-stats">
+            <div><strong class="mono">3 Models</strong><span>Linear · RF · XGBoost</span></div>
+            <div><strong class="mono">70/15/15</strong><span>Chronological Split</span></div>
+            <div><strong class="mono">EN / TA</strong><span>Voice &amp; Chat Assistant</span></div>
+          </div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="globe-stage">
+            <canvas id="atmosCanvas" width="460" height="460"></canvas>
+            <div class="orbit-ring orbit-1"></div>
+            <div class="orbit-ring orbit-2"></div>
+            <div class="globe-core">
+              <div class="globe-grid"></div>
+              <div class="globe-pulse-label">
+                <span class="mono">10.96°N · 78.08°E</span>
+                <small>Karur Station Active</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="landing-section">
+      <div class="section-head">
+        <h2>One Integrated Climate Intelligence Control Centre</h2>
+        <p>Every forecast, metric, and anomaly is computed live from real backend pipelines — never hardcoded numbers.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="glass-card feature-card">
+          <h3>AI Weather Prediction Engine</h3>
+          <p>Trains Linear Regression, Random Forest, and XGBoost on historical daily ERA5 lags with strict chronological Train/Validation/Test splits and joblib persistence.</p>
+        </article>
+        <article class="glass-card feature-card">
+          <h3>NEXUS Voice &amp; Chat Assistant</h3>
+          <p>Context-aware conversational assistant supporting English &amp; Tamil speech-to-text, text-to-speech, and direct tool routing into live forecasts &amp; comparisons.</p>
+        </article>
+        <article class="glass-card feature-card">
+          <h3>Climate Analytics &amp; NASA POWER</h3>
+          <p>Interactive Plotly trends, custom date-range filtering, monthly climatology, seasonal breakdowns, temperature deviations, and solar irradiance reference.</p>
+        </article>
+        <article class="glass-card feature-card">
+          <h3>Anomaly &amp; Extreme Risk</h3>
+          <p>Dual-method Isolation Forest + same-month Z-score outlier detection paired with documented Low/Moderate/High risk indicators and official alert links.</p>
+        </article>
+        <article class="glass-card feature-card">
+          <h3>What-if Sensitivity Simulator</h3>
+          <p>Adjust lagged temperature, humidity, wind, pressure, and rainfall inputs to measure real model output shifts with clear scientific boundary warnings.</p>
+        </article>
+        <article class="glass-card feature-card">
+          <h3>Secure Auth &amp; Admin Monitor</h3>
+          <p>Scrypt-hashed accounts, saved locations, personal prediction history, dataset metadata, API health probes, and role-protected administrator controls.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="tech" class="landing-section section-alt">
+      <div class="section-head">
+        <h2>System Architecture &amp; Scientific Integrity</h2>
+        <p>Designed around clear separation between operational NWP forecasts, statistical ML models, and historical climate normals.</p>
+      </div>
+      <div class="arch-strip">
+        <div class="arch-node"><span>01</span><strong>Data Sources</strong><small>Open-Meteo NWP · ERA5 Archive · NASA POWER</small></div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node"><span>02</span><strong>FastAPI &amp; SQLite</strong><small>Caching · Auth · Scrypt · Audit Logs</small></div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node"><span>03</span><strong>ML &amp; Analytics</strong><small>Scikit-learn · XGBoost · Joblib · Isolation Forest</small></div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node"><span>04</span><strong>Observatory UI</strong><small>Plotly.js · Leaflet.js · Web Speech API</small></div>
+      </div>
+    </section>
+
+    <section id="about" class="landing-section">
+      <div class="about-grid glass-card">
+        <div>
+          <h2>Built for OpenVerse National Hackathon</h2>
+          <p>
+            Developed by a two-member B.Tech Artificial Intelligence &amp; Data Science team to bridge the gap between raw meteorological feeds and transparent, explainable climate intelligence for farmers, researchers, students, and urban planners.
+          </p>
+        </div>
+        <div class="about-meta">
+          <div><strong>Member 1</strong><span>Python, FastAPI, Open-Meteo/NASA pipelines, ML models, SQLite &amp; Assistant routing</span></div>
+          <div><strong>Member 2</strong><span>Dark Observatory UI, Leaflet maps, Plotly analytics, Auth UX &amp; Voice integration</span></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="landing-footer">
+      <div><strong>NEXUS AI</strong> — Global Intelligent Weather Forecasting &amp; Climate Analytics Platform</div>
+      <div>Data: Open-Meteo (ERA5 / NWP) &amp; NASA POWER · Scientific analytical platform, not an official emergency warning service.</div>
+    </footer>
+  </div>
+
+  <!-- ================= AUTH MODAL (MODULE 2) ================= -->
+  <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-backdrop" id="authBackdrop"></div>
+    <div class="modal-card glass-card">
+      <button class="modal-close" id="authCloseBtn" aria-label="Close">&times;</button>
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="login" id="tabLogin">Log In</button>
+        <button class="auth-tab" data-auth-tab="register" id="tabRegister">Sign Up</button>
+      </div>
+      <h2 id="authModalTitle" class="modal-title">Sign in to NEXUS AI</h2>
+      <p class="modal-sub">Access saved locations, prediction history, and personalized preferences.</p>
+
+      <div id="authError" class="inline-alert alert-error hidden"></div>
+
+      <form id="loginForm" class="auth-form">
+        <div class="form-field">
+          <label for="loginEmail">Email Address</label>
+          <input type="email" id="loginEmail" required placeholder="you@example.com" autocomplete="email" />
+        </div>
+        <div class="form-field">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" required placeholder="Enter password" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="loginSubmitBtn">Log In</button>
+        <div class="demo-creds">
+          <small>Local hackathon demo accounts (pre-seeded in SQLite):</small>
+          <div class="demo-btns">
+            <button type="button" class="chip-btn" id="fillDemoUser">Fill Demo User</button>
+            <button type="button" class="chip-btn" id="fillDemoAdmin">Fill Admin</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="registerForm" class="auth-form hidden">
+        <div class="form-field">
+          <label for="regName">Full Name</label>
+          <input type="text" id="regName" required minlength="2" placeholder="Priya Kumar" autocomplete="name" />
+        </div>
+        <div class="form-field">
+          <label for="regEmail">Email Address</label>
+          <input type="email" id="regEmail" required placeholder="priya@example.com" autocomplete="email" />
+        </div>
+        <div class="form-field">
+          <label for="regPassword">Password (min 8 characters)</label>
+          <input type="password" id="regPassword" required minlength="8" placeholder="Create strong password" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="regSubmitBtn">Create Account</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MAIN APPLICATION SHELL ================= -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <button class="brand-home-btn" id="backToLandingBtn" title="Back to Landing Page">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+              <circle cx="16" cy="16" r="12" stroke="#e2e8f0" stroke-width="1.6"/>
+              <ellipse cx="16" cy="16" rx="12" ry="5.5" stroke="#22d3ee" stroke-width="1.6"/>
+              <circle cx="23" cy="11.5" r="2.3" fill="#38bdf8"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">NEXUS AI</span>
+            <span class="brand-sub">Control Centre</span>
+          </div>
+        </button>
+        <button class="sidebar-close" id="sidebarClose" aria-label="Close navigation">&times;</button>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <div class="nav-group-label">Monitor</div>
+        <button class="nav-item active" data-view="dashboard" id="nav-dashboard">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          <span>Global Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="forecast" id="nav-forecast">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/></svg>
+          <span>AI Prediction Centre</span>
+        </button>
+        <button class="nav-item" data-view="assistant" id="nav-assistant">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/></svg>
+          <span>AI Voice Assistant</span>
+        </button>
+
+        <div class="nav-group-label">Intelligence</div>
+        <button class="nav-item" data-view="analytics" id="nav-analytics">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16"/><rect x="6" y="11" width="3" height="6" rx="0.5"/><rect x="11" y="7" width="3" height="10" rx="0.5"/><rect x="16" y="13" width="3" height="4" rx="0.5"/></svg>
+          <span>Climate Analytics</span>
+        </button>
+        <button class="nav-item" data-view="anomalies" id="nav-anomalies">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+          <span>Anomaly Detection</span>
+        </button>
+        <button class="nav-item" data-view="risk" id="nav-risk">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 16H3L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>
+          <span>Extreme Risk</span>
+        </button>
+
+        <div class="nav-group-label">Research</div>
+        <button class="nav-item" data-view="compare" id="nav-compare">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          <span>City Comparison</span>
+        </button>
+        <button class="nav-item" data-view="insights" id="nav-insights">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg>
+          <span>Explainable AI</span>
+        </button>
+        <button class="nav-item" data-view="whatif" id="nav-whatif">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          <span>What-if Simulator</span>
+        </button>
+
+        <div class="nav-group-label">Account</div>
+        <button class="nav-item" data-view="profile" id="nav-profile">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          <span>Profile &amp; History</span>
+        </button>
+        <button class="nav-item hidden" data-view="admin" id="nav-admin">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Admin Console</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="active-loc-box">
+          <div class="active-loc-label">Active Station</div>
+          <div class="active-loc-name" id="sidebarCityName">Karur, India</div>
+          <div class="active-loc-coords mono" id="sidebarCityCoords">10.96°N, 78.08°E</div>
+        </div>
+        <div class="data-credit">Open-Meteo · ERA5 · NASA POWER</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-btn" id="menuBtn" aria-label="Open navigation">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div>
+            <h1 class="page-title" id="pageTitle">Global Weather Dashboard</h1>
+            <p class="page-subtitle" id="pageSubtitle">Predict the Weather. Understand the Climate. Prepare for Tomorrow.</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="search-wrap" id="searchWrap">
+            <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="citySearchInput" class="search-input" placeholder="Search city or lat, lon (e.g. 10.96, 78.08)..." autocomplete="off" />
+            <div class="search-dropdown hidden" id="searchDropdown"></div>
+          </div>
+          <button class="btn btn-secondary" id="refreshBtn" title="Refresh active view">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+          <div class="user-menu" id="userMenu">
+            <button class="btn btn-outline-cyan btn-sm" id="topbarAuthBtn">Sign In</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="quick-cities" id="quickCities"></div>
+
+      <main class="content" id="mainContent">
+        <!-- Global Dashboard -->
+        <section class="view active" id="view-dashboard">
+          <div class="kpi-grid">
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Global Mean (14 Stations)</span>
+              <span class="kpi-value mono" id="kpiGlobalAvg">—</span>
+              <span class="kpi-meta" id="kpiGlobalAvgMeta">Loading live snapshot…</span>
+            </article>
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Warmest Monitored City</span>
+              <span class="kpi-value mono text-amber" id="kpiHottest">—</span>
+              <span class="kpi-meta" id="kpiHottestMeta">—</span>
+            </article>
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Wettest Today</span>
+              <span class="kpi-value mono text-cyan" id="kpiWettest">—</span>
+              <span class="kpi-meta" id="kpiWettestMeta">—</span>
+            </article>
+            <article class="kpi-card glass-card">
+              <span class="kpi-label" id="kpiActiveLabel">Active: Karur</span>
+              <span class="kpi-value mono text-emerald" id="kpiActiveTemp">—</span>
+              <span class="kpi-meta" id="kpiActiveMeta">—</span>
+            </article>
+          </div>
+
+          <div class="grid-main-side">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Interactive Global Weather Map</h2>
+                  <p class="panel-desc">Click any station marker to switch focus. Toggle light/dark canvas layers.</p>
+                </div>
+                <div class="map-controls-inline">
+                  <button class="chip-btn active" data-map-layer="temp" id="layerTempBtn">Temperature</button>
+                  <button class="chip-btn" data-map-layer="rain" id="layerRainBtn">Rainfall</button>
+                </div>
+              </div>
+              <div id="globalMap" class="map-container"></div>
+              <div class="map-legend" id="mapLegend">
+                <span class="legend-dot temp-cold"></span><span>&lt;10°C</span>
+                <span class="legend-dot temp-mild"></span><span>10–22°C</span>
+                <span class="legend-dot temp-warm"></span><span>22–30°C</span>
+                <span class="legend-dot temp-hot"></span><span>&gt;30°C</span>
+              </div>
+            </div>
+
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" id="liveCardTitle">Karur, India</h2>
+                  <p class="panel-desc" id="liveCardSource">Open-Meteo Live Observation</p>
+                </div>
+                <div class="inline-actions">
+                  <button class="chip-btn" id="saveLocBtn" title="Save location to profile">★ Save</button>
+                  <span class="badge badge-cyan mono" id="liveCardTime">—</span>
+                </div>
+              </div>
+              <div class="live-hero">
+                <div class="live-temp mono" id="liveHeroTemp">—°C</div>
+                <div>
+                  <div class="live-cond" id="liveHeroCond">Loading…</div>
+                  <div class="live-feels" id="liveHeroFeels">Feels like —°C</div>
+                  <div class="live-range mono" id="liveHeroRange">H: —° / L: —°</div>
+                </div>
+              </div>
+              <div class="metric-rows">
+                <div class="metric-row"><span>Humidity</span><strong class="mono" id="lmHumidity">—</strong></div>
+                <div class="metric-row"><span>Wind Speed / Dir</span><strong class="mono" id="lmWind">—</strong></div>
+                <div class="metric-row"><span>Precipitation</span><strong class="mono" id="lmPrecip">—</strong></div>
+                <div class="metric-row"><span>MSLP Pressure</span><strong class="mono" id="lmPressure">—</strong></div>
+                <div class="metric-row"><span>Cloud Cover</span><strong class="mono" id="lmCloud">—</strong></div>
+                <div class="metric-row"><span>Sunrise / Sunset</span><strong class="mono" id="lmSun">—</strong></div>
+              </div>
+              <div class="quick-actions-row">
+                <button class="btn btn-primary" id="goToForecastBtn">ML Forecast →</button>
+                <button class="btn btn-outline-cyan" id="openMiniAssistantBtn">Ask AI</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel glass-card">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">7-Day NWP Reference Forecast (Open-Meteo)</h2>
+                <p class="panel-desc">Operational numerical weather prediction shown separately from independent ML predictions.</p>
+              </div>
+              <span class="badge badge-blue">NWP Reference</span>
+            </div>
+            <div class="forecast-strip" id="apiForecastStrip"></div>
+          </div>
+        </section>
+
+        <!-- AI Prediction Centre -->
+        <section class="view" id="view-forecast">
+          <div class="panel glass-card">
+            <div class="control-row">
+              <div class="control-field">
+                <label for="mlTarget">Target Variable</label>
+                <select id="mlTarget" class="select-input">
+                  <option value="temperature">Daily Mean Temperature (°C)</option>
+                  <option value="temp_max">Daily Maximum Temperature (°C)</option>
+                  <option value="temp_min">Daily Minimum Temperature (°C)</option>
+                  <option value="precipitation">Daily Rainfall (mm)</option>
+                </select>
+              </div>
+              <div class="control-field">
+                <label for="mlHorizon">Forecast Horizon</label>
+                <select id="mlHorizon" class="select-input">
+                  <option value="7" selected>1–7 Days Ahead</option>
+                  <option value="5">1–5 Days Ahead</option>
+                  <option value="3">1–3 Days Ahead</option>
+                </select>
+              </div>
+              <div class="control-field">
+                <label for="mlYears">Training Archive</label>
+                <select id="mlYears" class="select-input">
+                  <option value="4" selected>4 Years (~1,460 days)</option>
+                  <option value="5">5 Years (~1,825 days)</option>
+                  <option value="3">3 Years (~1,095 days)</option>
+                </select>
+              </div>
+              <button class="btn btn-primary" id="runMlBtn">Train &amp; Predict</button>
+            </div>
+            <div class="boundary-note">
+              <strong>Strict Chronological Hygiene:</strong> 70% Train / 15% Validation (model selection) / 15% Held-out Test (final evaluation). Winning models are persisted with <code>joblib</code> under <code>trained_models/</code> and plotted separately from Open-Meteo's NWP API forecast.
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Winning Model</span>
+              <span class="kpi-value kpi-value-sm" id="mlBestModel">—</span>
+              <span class="kpi-meta" id="mlSplitInfo">Train to evaluate</span>
+            </article>
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Held-Out Test MAE</span>
+              <span class="kpi-value mono text-cyan" id="mlBestMae">—</span>
+              <span class="kpi-meta">Mean Absolute Error</span>
+            </article>
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Held-Out Test RMSE</span>
+              <span class="kpi-value mono text-amber" id="mlBestRmse">—</span>
+              <span class="kpi-meta">Root Mean Squared Error</span>
+            </article>
+            <article class="kpi-card glass-card">
+              <span class="kpi-label">Held-Out Test R²</span>
+              <span class="kpi-value mono text-emerald" id="mlBestR2">—</span>
+              <span class="kpi-meta" id="mlArtifactMeta">Unseen test split</span>
+            </article>
+          </div>
+
+          <div class="grid-equal">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">ML Prediction vs Open-Meteo NWP Forecast</h2>
+                  <p class="panel-desc">Shaded region shows approximate 80% empirical prediction uncertainty.</p>
+                </div>
+                <span class="badge badge-emerald" id="mlForecastBadge">ML Engine</span>
+              </div>
+              <div id="chartMlVsApi" class="chart-box"></div>
+            </div>
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Actual vs Predicted (Held-Out Test Set)</h2>
+                  <p class="panel-desc">Last 90 unseen chronological test observations.</p>
+                </div>
+                <span class="badge badge-neutral">Test Split</span>
+              </div>
+              <div id="chartActualVsPred" class="chart-box"></div>
+            </div>
+          </div>
+
+          <div class="grid-main-side">
+            <div class="panel glass-card">
+              <h2 class="panel-title">Model Benchmark Comparison</h2>
+              <div class="table-wrap">
+                <table class="data-table" id="mlMetricsTable">
+                  <thead><tr><th>Model</th><th class="num">Val RMSE</th><th class="num">Test MAE</th><th class="num">Test RMSE</th><th class="num">R²</th><th>Status</th></tr></thead>
+                  <tbody><tr><td colspan="6" class="muted center">Click <strong>Train &amp; Predict</strong> to evaluate models.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel glass-card">
+              <h2 class="panel-title">Daily Forecast Table</h2>
+              <div class="table-wrap">
+                <table class="data-table" id="mlForecastTable">
+                  <thead><tr><th>Date</th><th class="num">ML Pred</th><th class="num">80% Range</th><th class="num">API Ref</th></tr></thead>
+                  <tbody><tr><td colspan="4" class="muted center">Awaiting forecast run…</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Full-Page NEXUS AI Voice & Chat Assistant -->
+        <section class="view" id="view-assistant">
+          <div class="assistant-page-layout">
+            <div class="panel glass-card chat-shell-full">
+              <div class="chat-header">
+                <div>
+                  <h2 class="panel-title">NEXUS AI Voice &amp; Chat Assistant</h2>
+                  <p class="panel-desc" id="voiceStatusLabel">Grounded backend tool router · English &amp; Tamil supported</p>
+                </div>
+                <div class="inline-actions">
+                  <select id="assistantLang" class="select-input select-sm" aria-label="Voice language">
+                    <option value="en-US">English (en-US)</option>
+                    <option value="ta-IN">தமிழ் (ta-IN)</option>
+                  </select>
+                  <button class="chip-btn active" id="ttsToggleBtn" title="Toggle spoken responses">🔊 Voice On</button>
+                  <button class="chip-btn" id="clearChatBtn">Clear</button>
+                </div>
+              </div>
+              <div class="chat-messages" id="fullChatMessages"></div>
+              <div class="chat-suggestions" id="fullChatSuggestions">
+                <button class="chip-btn" data-prompt="What is the weather in Karur?">Weather in Karur</button>
+                <button class="chip-btn" data-prompt="Compare it with Chennai">Compare with Chennai</button>
+                <button class="chip-btn" data-prompt="Explain the difference">Explain the difference</button>
+                <button class="chip-btn" data-prompt="Predict rainfall in Karur">Predict rainfall in Karur</button>
+                <button class="chip-btn" data-prompt="Detect anomalies in Karur">Anomalies in Karur</button>
+              </div>
+              <form class="chat-composer" id="fullChatForm">
+                <button type="button" class="mic-btn" id="fullMicBtn" title="Start/stop voice input" aria-label="Voice input">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/></svg>
+                </button>
+                <input type="text" id="fullChatInput" class="search-input" placeholder="Ask about weather, ML predictions, rainfall, anomalies, or comparisons..." autocomplete="off" />
+                <button type="submit" class="btn btn-primary">Send</button>
+              </form>
+            </div>
+            <div class="panel glass-card assistant-side">
+              <h2 class="panel-title">Capabilities &amp; Transparency</h2>
+              <div class="boundary-cards">
+                <div class="b-card"><strong>Real Tool Routing</strong><span>Calls live Open-Meteo APIs, ML training endpoints, anomaly scans, and risk rules directly.</span></div>
+                <div class="b-card"><strong>Context-Aware Memory</strong><span>Remembers previous cities &amp; comparisons for follow-ups like "Compare it with Karur" or "Explain the difference".</span></div>
+                <div class="b-card"><strong>Speech-to-Text / TTS</strong><span>Uses your browser's Web Speech API when available; typed chat always works as fallback.</span></div>
+                <div class="b-card"><strong>Grounded Engine</strong><span>Uses factual backend templates when no external LLM key is configured — zero fabricated predictions.</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Climate Analytics -->
+        <section class="view" id="view-analytics">
+          <div class="panel glass-card">
+            <div class="control-row">
+              <div class="control-field"><label for="caYears">Archive Window</label><select id="caYears" class="select-input"><option value="4" selected>4 Years</option><option value="5">5 Years</option><option value="3">3 Years</option><option value="2">2 Years</option></select></div>
+              <div class="control-field"><label for="caStartDate">Custom Start Date</label><input type="date" id="caStartDate" class="select-input" /></div>
+              <div class="control-field"><label for="caEndDate">Custom End Date</label><input type="date" id="caEndDate" class="select-input" /></div>
+              <button class="btn btn-primary" id="applyCaFilterBtn">Apply Range</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <article class="kpi-card glass-card"><span class="kpi-label">Archive Mean Temp</span><span class="kpi-value mono" id="caAvgTemp">—</span><span class="kpi-meta" id="caPeriodMeta">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Avg Annual Rainfall</span><span class="kpi-value mono text-cyan" id="caAnnualRain">—</span><span class="kpi-meta" id="caObsCount">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Linear Temp Trend</span><span class="kpi-value mono text-amber" id="caSlope">—</span><span class="kpi-meta">Short-archive OLS slope</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Observed Extremes</span><span class="kpi-value kpi-value-sm mono" id="caExtremes">—</span><span class="kpi-meta" id="caExtremesMeta">—</span></article>
+          </div>
+
+          <div class="panel glass-card">
+            <h2 class="panel-title">Historical Temperature Trend &amp; 30-Day Rolling Mean</h2>
+            <div id="chartTempTrend" class="chart-box chart-tall"></div>
+          </div>
+
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">Monthly Rainfall &amp; Temperature Climatology</h2><div id="chartMonthlyClim" class="chart-box"></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Temperature Deviation from Monthly Normal</h2><div id="chartTempDeviation" class="chart-box"></div></div>
+          </div>
+
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">Seasonal Weather Comparison</h2><div class="season-grid" id="seasonalGrid"></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Yearly Climate Summary</h2><div class="table-wrap"><table class="data-table" id="yearlyTable"><thead><tr><th>Year</th><th class="num">Mean Temp</th><th class="num">Max / Min</th><th class="num">Rainfall</th><th class="num">Rainy Days</th></tr></thead><tbody></tbody></table></div></div>
+          </div>
+
+          <div class="panel glass-card">
+            <div class="panel-header">
+              <div><h2 class="panel-title">NASA POWER Solar Irradiance Reference (Recent 14 Days)</h2><p class="panel-desc">Independent satellite-derived surface shortwave radiation (kWh/m²/day).</p></div>
+              <span class="badge badge-blue">NASA POWER</span>
+            </div>
+            <div id="chartNasaSolar" class="chart-box"></div>
+          </div>
+        </section>
+
+        <!-- Anomaly Detection -->
+        <section class="view" id="view-anomalies">
+          <div class="kpi-grid">
+            <article class="kpi-card glass-card"><span class="kpi-label">Days Scanned</span><span class="kpi-value mono" id="anTotalDays">—</span><span class="kpi-meta">Historical ERA5 archive</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Statistical Anomalies</span><span class="kpi-value mono text-coral" id="anCount">—</span><span class="kpi-meta">Z-score &amp; Isolation Forest</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Anomaly Rate</span><span class="kpi-value mono text-amber" id="anRate">—</span><span class="kpi-meta">Share of scanned days</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Recent (180 Days)</span><span class="kpi-value mono text-cyan" id="anRecent">—</span><span class="kpi-meta">Flagged outlier days</span></article>
+          </div>
+          <div class="boundary-note">
+            <strong>Scientific Distinction:</strong> A <em>statistical anomaly</em> means a measurement fell outside its historical baseline range. It does <strong>not</strong> by itself confirm a severe or official extreme weather event.
+          </div>
+          <div class="panel glass-card"><h2 class="panel-title">Anomaly Detection Timeline (Last 365 Days)</h2><div id="chartAnomalies" class="chart-box chart-tall"></div></div>
+          <div class="panel glass-card"><h2 class="panel-title">Climate Anomaly Reports</h2><div class="anomaly-list" id="anomalyReportsList"></div></div>
+        </section>
+
+        <!-- Extreme Risk -->
+        <section class="view" id="view-risk">
+          <div class="panel risk-hero-panel">
+            <div>
+              <div class="risk-hero-label">Overall Analytical Risk Status</div>
+              <div class="risk-hero-title" id="riskOverallTitle">Evaluating indicators…</div>
+              <p class="risk-hero-desc" id="riskOverallDesc">Comparing upcoming 7-day forecast and trailing 14-day rainfall against local historical percentiles.</p>
+            </div>
+            <div class="risk-hero-badge" id="riskOverallBadge">—</div>
+          </div>
+          <div class="risk-grid" id="riskCardsGrid"></div>
+          <div class="panel glass-card disclaimer-panel">
+            <h2 class="panel-title">Disclaimer &amp; Official Meteorological Sources</h2>
+            <p id="riskDisclaimer">Analytical risk indicators only — NOT official emergency warnings.</p>
+            <div class="official-links" id="officialLinks"></div>
+          </div>
+        </section>
+
+        <!-- Multi-City Comparison -->
+        <section class="view" id="view-compare">
+          <div class="panel glass-card">
+            <div class="control-row compare-bar">
+              <div><div class="compare-label">Comparison Cities (2–5)</div><div class="chip-list" id="compareChips"></div></div>
+              <div class="compare-add-wrap">
+                <select id="compareAddSelect" class="select-input"><option value="">+ Add monitored city…</option></select>
+                <button class="btn btn-primary" id="runCompareBtn">Update Comparison</button>
+              </div>
+            </div>
+          </div>
+          <div class="panel glass-card"><h2 class="panel-title">Live Conditions Comparison Matrix</h2><div class="table-wrap"><table class="data-table" id="compareTable"><thead><tr><th>Parameter</th></tr></thead><tbody></tbody></table></div></div>
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">Monthly Rainfall Pattern Comparison</h2><div id="chartCompareRain" class="chart-box"></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Monthly Mean Temperature Comparison</h2><div id="chartCompareTemp" class="chart-box"></div></div>
+          </div>
+        </section>
+
+        <!-- Explainable AI Insights -->
+        <section class="view" id="view-insights">
+          <div class="grid-main-side">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div><h2 class="panel-title">Plain-Language AI Explanation</h2><p class="panel-desc" id="xaiSubtitle">Grounded template explanation from latest ML model.</p></div>
+                <span class="badge badge-cyan" id="xaiModelBadge">—</span>
+              </div>
+              <div class="xai-body" id="xaiNarrativeBox">
+                <p class="muted">Run a forecast or click below to auto-run for the active station.</p>
+                <button class="btn btn-primary" id="xaiAutoRunBtn">Generate Insights</button>
+              </div>
+            </div>
+            <div class="panel glass-card">
+              <h2 class="panel-title">Scientific Boundaries</h2>
+              <div class="boundary-cards">
+                <div class="b-card"><strong>1. Weather Forecast vs NWP</strong><span>Statistical ML forecasts and Open-Meteo NWP reference forecasts are always labeled separately.</span></div>
+                <div class="b-card"><strong>2. Correlation ≠ Causation</strong><span>Feature importances measure statistical contribution inside the model, not proven physical causes.</span></div>
+                <div class="b-card"><strong>3. Anomaly vs Extreme Event</strong><span>Outliers flag deviation from same-month historical normals, not official disaster declarations.</span></div>
+                <div class="b-card"><strong>4. Honest Evaluation</strong><span>Every metric (MAE, RMSE, R²) comes strictly from held-out chronological observations.</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">Feature Importance Breakdown</h2><div id="chartFeatureImp" class="chart-box chart-tall"></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Evaluation Run History (SQLite)</h2><div class="table-wrap"><table class="data-table" id="runsHistoryTable"><thead><tr><th>Location</th><th>Target</th><th>Best Model</th><th class="num">RMSE</th><th class="num">R²</th></tr></thead><tbody></tbody></table></div></div>
+          </div>
+        </section>
+
+        <!-- What-if Sensitivity Simulator (MODULE 11) -->
+        <section class="view" id="view-whatif">
+          <div class="boundary-note warn-note">
+            <strong>⚠ Model Sensitivity Analysis Only:</strong> Adjusting these sliders tests how the <em>trained ML model's mathematical output</em> reacts to hypothetical inputs. This is <strong>NOT</strong> a real atmospheric physics simulation.
+          </div>
+          <div class="grid-main-side">
+            <div class="panel glass-card">
+              <div class="panel-header">
+                <div><h2 class="panel-title">Adjust Model Input Features</h2><p class="panel-desc" id="wiLocationDesc">Uses persisted joblib model for active station.</p></div>
+                <select id="wiTarget" class="select-input select-sm">
+                  <option value="temperature">Temperature (°C)</option>
+                  <option value="precipitation">Rainfall (mm)</option>
+                </select>
+              </div>
+              <div class="slider-grid">
+                <div class="slider-field">
+                  <div class="slider-head"><label for="wiTempDelta">Recent Temp Shift (Δ°C)</label><span class="mono" id="wiTempDeltaVal">0.0 °C</span></div>
+                  <input type="range" id="wiTempDelta" min="-8" max="8" step="0.5" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-head"><label for="wiHumidity">Humidity (%)</label><span class="mono" id="wiHumidityVal">65%</span></div>
+                  <input type="range" id="wiHumidity" min="10" max="100" step="1" value="65" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-head"><label for="wiWind">Wind Speed (km/h)</label><span class="mono" id="wiWindVal">15 km/h</span></div>
+                  <input type="range" id="wiWind" min="0" max="100" step="1" value="15" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-head"><label for="wiPressure">Pressure (hPa)</label><span class="mono" id="wiPressureVal">1013 hPa</span></div>
+                  <input type="range" id="wiPressure" min="970" max="1040" step="1" value="1013" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-head"><label for="wiRain">Yesterday Rainfall (mm)</label><span class="mono" id="wiRainVal">0 mm</span></div>
+                  <input type="range" id="wiRain" min="0" max="120" step="1" value="0" />
+                </div>
+              </div>
+              <div class="inline-actions">
+                <button class="btn btn-primary" id="runWhatIfBtn">Run Sensitivity Experiment</button>
+                <button class="btn btn-secondary" id="resetWhatIfBtn">Reset Defaults</button>
+              </div>
+            </div>
+            <div class="panel glass-card">
+              <h2 class="panel-title">Model Response Comparison</h2>
+              <div class="kpi-grid two-col">
+                <article class="kpi-card"><span class="kpi-label">Baseline Pred</span><span class="kpi-value mono" id="wiBasePred">—</span><span class="kpi-meta" id="wiModelUsed">—</span></article>
+                <article class="kpi-card"><span class="kpi-label">Simulated Pred</span><span class="kpi-value mono text-cyan" id="wiSimPred">—</span><span class="kpi-meta" id="wiDeltaMeta">—</span></article>
+              </div>
+              <div id="chartWhatIf" class="chart-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- User Profile & History (MODULE 12) -->
+        <section class="view" id="view-profile">
+          <div id="profileAuthGate" class="panel glass-card center-card hidden">
+            <h2>Sign in to view your Profile &amp; History</h2>
+            <p class="muted">Save favorite global locations, customize units &amp; voice language, and inspect your personal ML prediction log.</p>
+            <button class="btn btn-primary" id="profileLoginCta">Log In / Sign Up</button>
+          </div>
+          <div id="profileContent">
+            <div class="grid-main-side">
+              <div class="panel glass-card">
+                <h2 class="panel-title">Account Preferences</h2>
+                <form id="profileForm" class="profile-form">
+                  <div class="form-field"><label for="pfName">Full Name</label><input id="pfName" type="text" required /></div>
+                  <div class="form-field"><label for="pfEmail">Email</label><input id="pfEmail" type="email" disabled /></div>
+                  <div class="grid-equal">
+                    <div class="form-field"><label for="pfUnit">Unit</label><select id="pfUnit" class="select-input"><option value="C">Celsius (°C)</option><option value="F">Fahrenheit (°F)</option></select></div>
+                    <div class="form-field"><label for="pfLang">Assistant Language</label><select id="pfLang" class="select-input"><option value="en-US">English</option><option value="ta-IN">Tamil (தமிழ்)</option></select></div>
+                  </div>
+                  <div class="form-field"><label for="pfDefaultCity">Default City</label><input id="pfDefaultCity" type="text" /></div>
+                  <div class="inline-actions">
+                    <button type="submit" class="btn btn-primary">Save Preferences</button>
+                    <button type="button" class="btn btn-secondary" id="logoutBtn">Log Out</button>
+                  </div>
+                </form>
+              </div>
+              <div class="panel glass-card">
+                <h2 class="panel-title">Saved Locations</h2>
+                <div class="saved-list" id="savedLocationsList"></div>
+                <h3 class="sub-heading">Recent Searches</h3>
+                <div class="chip-list" id="recentSearchesList"></div>
+              </div>
+            </div>
+            <div class="panel glass-card">
+              <h2 class="panel-title">My ML Prediction History</h2>
+              <div class="table-wrap"><table class="data-table" id="profilePredictionsTable"><thead><tr><th>Location</th><th>Target</th><th>Best Model</th><th class="num">Horizon</th><th class="num">Test RMSE</th><th>Date</th></tr></thead><tbody></tbody></table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Admin Console (MODULE 13) -->
+        <section class="view" id="view-admin">
+          <div class="kpi-grid" id="adminKpis">
+            <article class="kpi-card glass-card"><span class="kpi-label">Registered Users</span><span class="kpi-value mono" id="adUsers">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Historical Rows</span><span class="kpi-value mono text-cyan" id="adHistRows">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Persisted Models</span><span class="kpi-value mono text-emerald" id="adModels">—</span></article>
+            <article class="kpi-card glass-card"><span class="kpi-label">Logged Errors</span><span class="kpi-value mono text-coral" id="adErrors">—</span></article>
+          </div>
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">API &amp; Integration Health</h2><div class="table-wrap"><table class="data-table" id="adminHealthTable"><thead><tr><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Persisted ML Models (joblib)</h2><div class="table-wrap"><table class="data-table" id="adminModelsTable"><thead><tr><th>Location</th><th>Target</th><th>Model</th><th class="num">Size</th></tr></thead><tbody></tbody></table></div></div>
+          </div>
+          <div class="panel glass-card"><h2 class="panel-title">User Management</h2><div class="table-wrap"><table class="data-table" id="adminUsersTable"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody></tbody></table></div></div>
+          <div class="grid-equal">
+            <div class="panel glass-card"><h2 class="panel-title">Dataset Metadata</h2><div class="table-wrap"><table class="data-table" id="adminDatasetsTable"><thead><tr><th>Station</th><th>Range</th><th class="num">Rows</th></tr></thead><tbody></tbody></table></div></div>
+            <div class="panel glass-card"><h2 class="panel-title">Recent Error Logs</h2><div class="table-wrap"><table class="data-table" id="adminErrorsTable"><thead><tr><th>Endpoint</th><th>Status</th><th>Message</th></tr></thead><tbody></tbody></table></div></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Floating NEXUS AI Assistant Button & Slide-up Drawer -->
+    <button class="assistant-fab" id="assistantFab" title="Open NEXUS AI Assistant" aria-label="Open NEXUS AI Voice & Chat Assistant">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/></svg>
+      <span>Ask NEXUS</span>
+    </button>
+
+    <div class="assistant-drawer hidden glass-card" id="assistantDrawer" role="dialog" aria-label="NEXUS AI Assistant">
+      <div class="chat-header">
+        <div>
+          <strong>NEXUS AI Assistant</strong>
+          <small id="drawerVoiceStatus">Voice &amp; Chat · EN / TA</small>
+        </div>
+        <div class="inline-actions">
+          <button class="chip-btn" id="expandAssistantBtn" title="Open full page">⤢</button>
+          <button class="modal-close-inline" id="closeDrawerBtn" aria-label="Close">&times;</button>
+        </div>
+      </div>
+      <div class="chat-messages drawer-messages" id="drawerChatMessages"></div>
+      <form class="chat-composer" id="drawerChatForm">
+        <button type="button" class="mic-btn" id="drawerMicBtn" title="Voice input" aria-label="Voice input">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg>
+        </button>
+        <input type="text" id="drawerChatInput" class="search-input" placeholder="Ask weather, forecast, compare…" autocomplete="off" />
+        <button type="submit" class="btn btn-primary btn-sm">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/map.js"></script>
+  <script src="/static/js/charts.js"></script>
+  <script src="/static/js/assistant.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,471 @@
+"""Open-Meteo weather data client with caching and WMO weather code mapping.
+
+Integrates three Open-Meteo endpoints:
+- Geocoding API: city/location search
+- Forecast API: live current conditions + 7-day NWP reference forecast
+- Archive API: multi-year historical daily observations (ERA5 reanalysis)
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Optional
+
+import httpx
+
+from . import config, database as db
+
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+NASA_POWER_URL = "https://power.larc.nasa.gov/api/temporal/daily/point"
+
+COORD_PATTERN = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
+
+
+def parse_coordinates(query: str) -> Optional[tuple[float, float]]:
+    """Parse 'lat, lon' coordinate strings if valid."""
+    match = COORD_PATTERN.match(query or "")
+    if not match:
+        return None
+    lat, lon = float(match.group(1)), float(match.group(2))
+    if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+        return (round(lat, 4), round(lon, 4))
+    return None
+
+# Curated global cities (including Karur, Chennai, Coimbatore per demo scenario)
+CURATED_CITIES: list[dict[str, Any]] = [
+    {"name": "Karur", "country": "India", "admin1": "Tamil Nadu", "latitude": 10.9601, "longitude": 78.0766, "timezone": "Asia/Kolkata"},
+    {"name": "Chennai", "country": "India", "admin1": "Tamil Nadu", "latitude": 13.0827, "longitude": 80.2707, "timezone": "Asia/Kolkata"},
+    {"name": "Coimbatore", "country": "India", "admin1": "Tamil Nadu", "latitude": 11.0168, "longitude": 76.9558, "timezone": "Asia/Kolkata"},
+    {"name": "Bengaluru", "country": "India", "admin1": "Karnataka", "latitude": 12.9716, "longitude": 77.5946, "timezone": "Asia/Kolkata"},
+    {"name": "Mumbai", "country": "India", "admin1": "Maharashtra", "latitude": 19.0760, "longitude": 72.8777, "timezone": "Asia/Kolkata"},
+    {"name": "New Delhi", "country": "India", "admin1": "Delhi", "latitude": 28.6139, "longitude": 77.2090, "timezone": "Asia/Kolkata"},
+    {"name": "Singapore", "country": "Singapore", "admin1": "Central", "latitude": 1.3521, "longitude": 103.8198, "timezone": "Asia/Singapore"},
+    {"name": "Tokyo", "country": "Japan", "admin1": "Tokyo", "latitude": 35.6762, "longitude": 139.6503, "timezone": "Asia/Tokyo"},
+    {"name": "London", "country": "United Kingdom", "admin1": "England", "latitude": 51.5074, "longitude": -0.1278, "timezone": "Europe/London"},
+    {"name": "New York", "country": "United States", "admin1": "New York", "latitude": 40.7128, "longitude": -74.0060, "timezone": "America/New_York"},
+    {"name": "Cairo", "country": "Egypt", "admin1": "Cairo", "latitude": 30.0444, "longitude": 31.2357, "timezone": "Africa/Cairo"},
+    {"name": "São Paulo", "country": "Brazil", "admin1": "São Paulo", "latitude": -23.5505, "longitude": -46.6333, "timezone": "America/Sao_Paulo"},
+    {"name": "Sydney", "country": "Australia", "admin1": "New South Wales", "latitude": -33.8688, "longitude": 151.2093, "timezone": "Australia/Sydney"},
+    {"name": "Reykjavik", "country": "Iceland", "admin1": "Capital Region", "latitude": 64.1466, "longitude": -21.9426, "timezone": "Atlantic/Reykjavik"},
+]
+
+WMO_CODES: dict[int, tuple[str, str]] = {
+    0: ("Clear sky", "sun"),
+    1: ("Mainly clear", "sun"),
+    2: ("Partly cloudy", "cloud-sun"),
+    3: ("Overcast", "cloud"),
+    45: ("Foggy", "fog"),
+    48: ("Depositing rime fog", "fog"),
+    51: ("Light drizzle", "drizzle"),
+    53: ("Moderate drizzle", "drizzle"),
+    55: ("Dense drizzle", "drizzle"),
+    61: ("Slight rain", "rain"),
+    63: ("Moderate rain", "rain"),
+    65: ("Heavy rain", "rain-heavy"),
+    71: ("Slight snowfall", "snow"),
+    73: ("Moderate snowfall", "snow"),
+    75: ("Heavy snowfall", "snow"),
+    80: ("Slight rain showers", "rain"),
+    81: ("Moderate rain showers", "rain"),
+    82: ("Violent rain showers", "rain-heavy"),
+    95: ("Thunderstorm", "storm"),
+    96: ("Thunderstorm w/ slight hail", "storm"),
+    99: ("Thunderstorm w/ heavy hail", "storm"),
+}
+
+
+def describe_wmo(code: Optional[int]) -> tuple[str, str]:
+    if code is None:
+        return ("Unknown", "cloud")
+    return WMO_CODES.get(int(code), (f"Code {code}", "cloud"))
+
+
+def seed_curated_cities() -> None:
+    """Seed curated global monitoring locations into SQLite."""
+    for city in CURATED_CITIES:
+        db.upsert_location(
+            name=city["name"],
+            latitude=city["latitude"],
+            longitude=city["longitude"],
+            country=city["country"],
+            admin1=city["admin1"],
+            tz=city["timezone"],
+            is_curated=True,
+        )
+
+
+async def search_locations(query: str, count: int = 8) -> list[dict[str, Any]]:
+    """Search global cities via Open-Meteo Geocoding API or direct 'lat, lon' coordinates."""
+    q = query.strip()
+    coords = parse_coordinates(q)
+    if coords is not None:
+        lat, lon = coords
+        return [
+            {
+                "name": f"Coord ({lat:.2f}, {lon:.2f})",
+                "country": "Custom Coordinates",
+                "admin1": "",
+                "latitude": lat,
+                "longitude": lon,
+                "timezone": "auto",
+                "population": None,
+            }
+        ]
+    if len(q) < 2:
+        return CURATED_CITIES[:count]
+
+    params = {"name": q, "count": count, "language": "en", "format": "json"}
+    async with httpx.AsyncClient(timeout=config.API_TIMEOUT_SECONDS) as client:
+        resp = await client.get(GEOCODING_URL, params=params)
+        resp.raise_for_status()
+        data = resp.json()
+
+    results = []
+    for item in data.get("results", []):
+        results.append(
+            {
+                "name": item.get("name", q),
+                "country": item.get("country", ""),
+                "admin1": item.get("admin1", ""),
+                "latitude": float(item["latitude"]),
+                "longitude": float(item["longitude"]),
+                "timezone": item.get("timezone", "auto"),
+                "population": item.get("population"),
+            }
+        )
+    return results
+
+
+async def fetch_live_weather(
+    latitude: float,
+    longitude: float,
+    name: str = "Selected Location",
+    country: str = "",
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Fetch current weather + 7-day NWP reference forecast (incl. sunrise/sunset) from Open-Meteo."""
+    loc_key = db.make_location_key(latitude, longitude)
+    if not force_refresh:
+        cached = db.get_cached_live(loc_key, max_age_seconds=config.LIVE_CACHE_TTL_SECONDS)
+        if cached:
+            cached["cached"] = True
+            return cached
+
+    params = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "current": ",".join(
+            [
+                "temperature_2m",
+                "relative_humidity_2m",
+                "apparent_temperature",
+                "precipitation",
+                "rain",
+                "weather_code",
+                "cloud_cover",
+                "pressure_msl",
+                "wind_speed_10m",
+                "wind_direction_10m",
+            ]
+        ),
+        "daily": ",".join(
+            [
+                "weather_code",
+                "temperature_2m_max",
+                "temperature_2m_min",
+                "temperature_2m_mean",
+                "precipitation_sum",
+                "precipitation_probability_max",
+                "wind_speed_10m_max",
+                "relative_humidity_2m_mean",
+                "sunrise",
+                "sunset",
+            ]
+        ),
+        "timezone": "auto",
+        "forecast_days": 7,
+    }
+
+    async with httpx.AsyncClient(timeout=config.API_TIMEOUT_SECONDS) as client:
+        resp = await client.get(FORECAST_URL, params=params)
+        resp.raise_for_status()
+        raw = resp.json()
+
+    cur = raw.get("current", {})
+    wmo_label, wmo_icon = describe_wmo(cur.get("weather_code"))
+
+    daily_raw = raw.get("daily", {})
+    times = daily_raw.get("time", [])
+    daily_forecast = []
+    for i, d_str in enumerate(times):
+        d_code = (daily_raw.get("weather_code") or [None])[i] if i < len(daily_raw.get("weather_code") or []) else None
+        d_label, d_icon = describe_wmo(d_code)
+        daily_forecast.append(
+            {
+                "date": d_str,
+                "temp_max": _idx(daily_raw.get("temperature_2m_max"), i),
+                "temp_min": _idx(daily_raw.get("temperature_2m_min"), i),
+                "temp_mean": _idx(daily_raw.get("temperature_2m_mean"), i),
+                "precipitation_sum": _idx(daily_raw.get("precipitation_sum"), i),
+                "precipitation_probability_max": _idx(daily_raw.get("precipitation_probability_max"), i),
+                "wind_speed_max": _idx(daily_raw.get("wind_speed_10m_max"), i),
+                "humidity_mean": _idx(daily_raw.get("relative_humidity_2m_mean"), i),
+                "sunrise": _idx(daily_raw.get("sunrise"), i),
+                "sunset": _idx(daily_raw.get("sunset"), i),
+                "weather_code": d_code,
+                "condition": d_label,
+                "icon": d_icon,
+            }
+        )
+
+    tz_name = raw.get("timezone", "UTC")
+    today_f = daily_forecast[0] if daily_forecast else {}
+    db.upsert_location(name=name, latitude=latitude, longitude=longitude, country=country, tz=tz_name)
+
+    payload = {
+        "location_key": loc_key,
+        "name": name,
+        "country": country,
+        "latitude": round(latitude, 4),
+        "longitude": round(longitude, 4),
+        "timezone": tz_name,
+        "source": "Open-Meteo Forecast API (NWP Reference)",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "cached": False,
+        "current": {
+            "time": cur.get("time"),
+            "temperature": cur.get("temperature_2m"),
+            "apparent_temperature": cur.get("apparent_temperature"),
+            "temp_max": today_f.get("temp_max"),
+            "temp_min": today_f.get("temp_min"),
+            "sunrise": today_f.get("sunrise"),
+            "sunset": today_f.get("sunset"),
+            "humidity": cur.get("relative_humidity_2m"),
+            "precipitation": cur.get("precipitation"),
+            "rain": cur.get("rain"),
+            "wind_speed": cur.get("wind_speed_10m"),
+            "wind_direction": cur.get("wind_direction_10m"),
+            "pressure": cur.get("pressure_msl"),
+            "cloud_cover": cur.get("cloud_cover"),
+            "weather_code": cur.get("weather_code"),
+            "condition": wmo_label,
+            "icon": wmo_icon,
+        },
+        "api_forecast_7d": daily_forecast,
+    }
+    db.set_cached_live(loc_key, payload)
+    return payload
+
+
+async def fetch_global_snapshot() -> list[dict[str, Any]]:
+    """Fetch current weather conditions for all curated global cities in one batched request."""
+    lats = ",".join(str(c["latitude"]) for c in CURATED_CITIES)
+    lons = ",".join(str(c["longitude"]) for c in CURATED_CITIES)
+    params = {
+        "latitude": lats,
+        "longitude": lons,
+        "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,pressure_msl",
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
+        "timezone": "auto",
+        "forecast_days": 1,
+    }
+
+    async with httpx.AsyncClient(timeout=18.0) as client:
+        resp = await client.get(FORECAST_URL, params=params)
+        resp.raise_for_status()
+        data = resp.json()
+
+    items = data if isinstance(data, list) else [data]
+    results = []
+    for city, raw in zip(CURATED_CITIES, items):
+        cur = raw.get("current", {})
+        daily = raw.get("daily", {})
+        label, icon = describe_wmo(cur.get("weather_code"))
+        results.append(
+            {
+                "name": city["name"],
+                "country": city["country"],
+                "admin1": city["admin1"],
+                "latitude": city["latitude"],
+                "longitude": city["longitude"],
+                "timezone": raw.get("timezone", city["timezone"]),
+                "temperature": cur.get("temperature_2m"),
+                "temp_max": _idx(daily.get("temperature_2m_max"), 0),
+                "temp_min": _idx(daily.get("temperature_2m_min"), 0),
+                "humidity": cur.get("relative_humidity_2m"),
+                "precipitation": cur.get("precipitation"),
+                "precipitation_today": _idx(daily.get("precipitation_sum"), 0),
+                "wind_speed": cur.get("wind_speed_10m"),
+                "pressure": cur.get("pressure_msl"),
+                "weather_code": cur.get("weather_code"),
+                "condition": label,
+                "icon": icon,
+            }
+        )
+    return results
+
+
+async def fetch_historical_weather(
+    latitude: float,
+    longitude: float,
+    years: int = 4,
+    name: str = "Selected Location",
+) -> list[dict[str, Any]]:
+    """Fetch and cache daily historical weather archive (ERA5 via Open-Meteo).
+
+    Uses a 2-day buffer before today to match Open-Meteo Archive API lag.
+    """
+    loc_key = db.make_location_key(latitude, longitude)
+    end_date = date.today() - timedelta(days=2)
+    start_date = date(end_date.year - years, end_date.month, min(end_date.day, 28))
+    start_str = start_date.isoformat()
+    end_str = end_date.isoformat()
+
+    cached_rows = db.load_historical_rows(loc_key, start_date=start_str)
+    expected_days = (end_date - start_date).days
+    # Reuse cached history if we already have >= 95% coverage and recent data
+    if len(cached_rows) >= int(expected_days * 0.95):
+        latest_obs = date.fromisoformat(cached_rows[-1]["obs_date"])
+        if (end_date - latest_obs).days <= 5:
+            return cached_rows
+
+    params = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "start_date": start_str,
+        "end_date": end_str,
+        "daily": ",".join(
+            [
+                "temperature_2m_mean",
+                "temperature_2m_max",
+                "temperature_2m_min",
+                "precipitation_sum",
+                "relative_humidity_2m_mean",
+                "wind_speed_10m_max",
+                "pressure_msl_mean",
+            ]
+        ),
+        "timezone": "auto",
+    }
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        resp = await client.get(ARCHIVE_URL, params=params)
+        resp.raise_for_status()
+        raw = resp.json()
+
+    daily = raw.get("daily", {})
+    times = daily.get("time", [])
+    rows: list[dict[str, Any]] = []
+    for i, obs_date in enumerate(times):
+        t_mean = _idx(daily.get("temperature_2m_mean"), i)
+        if t_mean is None:
+            continue
+        rows.append(
+            {
+                "obs_date": obs_date,
+                "temp_mean": t_mean,
+                "temp_max": _idx(daily.get("temperature_2m_max"), i),
+                "temp_min": _idx(daily.get("temperature_2m_min"), i),
+                "precipitation_sum": _idx(daily.get("precipitation_sum"), i) or 0.0,
+                "humidity_mean": _idx(daily.get("relative_humidity_2m_mean"), i),
+                "wind_speed_max": _idx(daily.get("wind_speed_10m_max"), i),
+                "pressure_mean": _idx(daily.get("pressure_msl_mean"), i),
+            }
+        )
+
+    if rows:
+        db.upsert_location(name=name, latitude=latitude, longitude=longitude, tz=raw.get("timezone", "UTC"))
+        db.save_historical_rows(loc_key, rows, name=name, source="Open-Meteo ERA5")
+    return db.load_historical_rows(loc_key, start_date=start_str)
+
+
+async def fetch_nasa_power_solar(latitude: float, longitude: float, days: int = 14) -> dict[str, Any]:
+    """Retrieve recent solar irradiance & temperature reference from NASA POWER API."""
+    end_dt = date.today() - timedelta(days=3)
+    start_dt = end_dt - timedelta(days=max(7, min(60, days)))
+    params = {
+        "parameters": "ALLSKY_SFC_SW_DWN,T2M,RH2M",
+        "community": "RE",
+        "longitude": round(longitude, 4),
+        "latitude": round(latitude, 4),
+        "start": start_dt.strftime("%Y%m%d"),
+        "end": end_dt.strftime("%Y%m%d"),
+        "format": "JSON",
+    }
+    async with httpx.AsyncClient(timeout=config.API_TIMEOUT_SECONDS) as client:
+        resp = await client.get(NASA_POWER_URL, params=params)
+        resp.raise_for_status()
+        raw = resp.json()
+
+    param_data = raw.get("properties", {}).get("parameter", {})
+    solar = param_data.get("ALLSKY_SFC_SW_DWN", {})
+    t2m = param_data.get("T2M", {})
+    rh2m = param_data.get("RH2M", {})
+    series = []
+    for k in sorted(solar.keys()):
+        val = solar.get(k)
+        if val is None or val <= -900:
+            continue
+        series.append(
+            {
+                "date": f"{k[:4]}-{k[4:6]}-{k[6:8]}",
+                "solar_irradiance_kwh_m2": round(float(val), 2),
+                "temp_c": round(float(t2m[k]), 2) if k in t2m and t2m[k] > -900 else None,
+                "humidity_pct": round(float(rh2m[k]), 1) if k in rh2m and rh2m[k] > -900 else None,
+            }
+        )
+    return {
+        "source": "NASA POWER Daily Point API (RE)",
+        "latitude": round(latitude, 4),
+        "longitude": round(longitude, 4),
+        "days": len(series),
+        "series": series,
+    }
+
+
+async def check_source_health() -> list[dict[str, Any]]:
+    """Probe external weather API status for the Admin Dashboard."""
+    checks = [
+        ("Open-Meteo Forecast API", FORECAST_URL, {"latitude": 10.96, "longitude": 78.08, "current": "temperature_2m"}),
+        ("Open-Meteo Geocoding API", GEOCODING_URL, {"name": "Karur", "count": 1}),
+    ]
+    results = []
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        for label, url, params in checks:
+            try:
+                r = await client.get(url, params=params)
+                results.append({"source": label, "status": "online" if r.status_code == 200 else f"http_{r.status_code}", "configured": True})
+            except Exception as exc:
+                results.append({"source": label, "status": "unreachable", "detail": str(exc)[:100], "configured": True})
+    results.append(
+        {
+            "source": "NASA POWER Climate API",
+            "status": "available (keyless)",
+            "configured": True,
+        }
+    )
+    results.append(
+        {
+            "source": "India Meteorological Department (IMD)",
+            "status": "configured" if config.IMD_API_KEY else "api_key_not_configured",
+            "configured": bool(config.IMD_API_KEY),
+        }
+    )
+    results.append(
+        {
+            "source": "Optional External LLM (Gemini/OpenAI)",
+            "status": "configured" if config.LLM_API_KEY else "using_grounded_template_engine",
+            "configured": bool(config.LLM_API_KEY),
+        }
+    )
+    return results
+
+
+def _idx(arr: Optional[list[Any]], i: int) -> Any:
+    if not arr or i >= len(arr):
+        return None
+    return arr[i]
+
