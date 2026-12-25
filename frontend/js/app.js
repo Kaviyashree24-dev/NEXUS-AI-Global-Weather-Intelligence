@@ -385,8 +385,8 @@ async function renderAnomalyMap() {
   }
   if (!window._anomalyMap) {
     window._anomalyMap = L.map("anomalyMap", { center: [8, 15], zoom: 1, minZoom: 1, maxZoom: 8, worldCopyJump: true });
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { attribution: "Tiles &copy; Esri", maxZoom: 16 }).addTo(window._anomalyMap);
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, opacity: 0.65 }).addTo(window._anomalyMap);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { attribution: "Imagery &copy; Esri, Maxar", maxZoom: 16 }).addTo(window._anomalyMap);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16, opacity: 0.85 }).addTo(window._anomalyMap);
     window._anomalyMarkers = L.layerGroup().addTo(window._anomalyMap);
   }
   window._anomalyMarkers.clearLayers();
@@ -1019,6 +1019,13 @@ async function init() {
   document.getElementById("layerHeatFieldBtn")?.addEventListener("click", (e) => {
     const on = NexusMap.toggleHeatField();
     e.currentTarget.classList.toggle("active", on);
+  });
+  document.querySelectorAll("[data-basemap]").forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll("[data-basemap]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      NexusMap.setBasemap(btn.dataset.basemap);
+    };
   });
 
   // Live hero stat hydration (strictly real backend counts)

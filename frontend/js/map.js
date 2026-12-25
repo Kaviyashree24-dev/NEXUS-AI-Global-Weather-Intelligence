@@ -31,22 +31,35 @@ const NexusMap = {
     return "#ef4444";
   },
 
+  BASEMAPS: {
+    satellite: {
+      base: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      ref: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics",
+    },
+    atlas: {
+      base: "https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}",
+      ref: null,
+      attribution: "Tiles &copy; Esri &mdash; National Geographic",
+    },
+    topo: {
+      base: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+      ref: null,
+      attribution: "Tiles &copy; Esri &mdash; USGS, NOAA",
+    },
+  },
+  baseLayer: null,
+  refLayer: null,
+  basemapStyle: "satellite",
+
   init(onSelectCity) {
     const container = document.getElementById("globalMap");
     if (!container || this.map) return;
 
     this.onSelectCity = onSelectCity;
-    this.map = L.map("globalMap", { center: [20, 30], zoom: 2, minZoom: 2, maxZoom: 12, worldCopyJump: true });
+    this.map = L.map("globalMap", { center: [20, 20], zoom: 2, minZoom: 2, maxZoom: 12, worldCopyJump: true });
 
-    L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ", maxZoom: 16 }
-    ).addTo(this.map);
-
-    L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 16, opacity: 0.72 }
-    ).addTo(this.map);
+    this.setBasemap("satellite");
 
     this.markersLayer = L.layerGroup().addTo(this.map);
     this.map.on("moveend zoomend", () => {
@@ -65,6 +78,21 @@ const NexusMap = {
         });
       }
     });
+  },
+
+  setBasemap(style) {
+    if (!this.map) return;
+    const cfg = this.BASEMAPS[style] || this.BASEMAPS.satellite;
+    this.basemapStyle = style in this.BASEMAPS ? style : "satellite";
+    if (this.baseLayer) this.map.removeLayer(this.baseLayer);
+    if (this.refLayer) { this.map.removeLayer(this.refLayer); this.refLayer = null; }
+    this.baseLayer = L.tileLayer(cfg.base, { attribution: cfg.attribution, maxZoom: 16 }).addTo(this.map);
+    if (cfg.ref) {
+      this.refLayer = L.tileLayer(cfg.ref, { maxZoom: 16, opacity: 0.9 }).addTo(this.map);
+    }
+    this.baseLayer.bringToBack?.();
+    if (this.heatCanvasLayer) this.heatCanvasLayer.bringToFront?.();
+    if (this.markersLayer) this.markersLayer.bringToFront?.();
   },
 
   setLayer(mode) {
