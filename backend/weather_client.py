@@ -8,6 +8,7 @@ Integrates three Open-Meteo endpoints:
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
@@ -544,10 +545,31 @@ async def fetch_live_weather(
         "forecast_days": 7,
     }
 
-    async with httpx.AsyncClient(timeout=config.API_TIMEOUT_SECONDS) as client:
-        resp = await client.get(FORECAST_URL, params=params)
-        resp.raise_for_status()
-        raw = resp.json()
+    last_exc: Optional[Exception] = None
+    raw: Optional[dict[str, Any]] = None
+    timeout_s = max(float(config.API_TIMEOUT_SECONDS), 25.0)
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                resp = await client.get(FORECAST_URL, params=params)
+                resp.raise_for_status()
+                raw = resp.json()
+                break
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                await asyncio.sleep(0.8)
+
+    if raw is None:
+        stale = db.get_cached_live(loc_key, max_age_seconds=7 * 86400)
+        if stale:
+            age = int(stale.get("cache_age_seconds") or 0)
+            stale["cached"] = True
+            stale["stale"] = True
+            stale["cache_age_seconds"] = age
+            stale["freshness_label"] = f"{format_freshness_label(True, age)} (stale fallback)"
+            return stale
+        raise last_exc or RuntimeError("Unable to reach Open-Meteo Forecast API.")
 
     cur = raw.get("current", {})
     wmo_label, wmo_icon = describe_wmo(cur.get("weather_code"))

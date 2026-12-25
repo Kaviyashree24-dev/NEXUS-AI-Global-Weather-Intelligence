@@ -449,6 +449,54 @@ def test_tsunami_feed_and_assistant(client: TestClient):
     client.delete(f"/api/assistant/history?session_id={sid}")
 
 
+def test_live_weather_stale_fallback_on_timeout(client: TestClient, monkeypatch):
+    import httpx
+    from backend import database as db, weather_client
 
+    lat, lon = 51.5074, -0.1278
+    loc_key = db.make_location_key(lat, lon)
+    original_cached = db.get_cached_live(loc_key, max_age_seconds=7 * 86400)
+    db.set_cached_live(
+        loc_key,
+        {
+            "location_key": loc_key,
+            "name": "London",
+            "country": "United Kingdom",
+            "latitude": lat,
+            "longitude": lon,
+            "source": "Open-Meteo Forecast API (NWP Reference)",
+            "cached": False,
+            "current": {"temperature": 12.0, "condition": "Overcast", "icon": "cloudy"},
+            "api_forecast_7d": [],
+            "hourly_24h": [],
+        },
+    )
 
+    attempts = {"count": 0}
 
+    class FailingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            attempts["count"] += 1
+            raise httpx.ConnectTimeout("simulated timeout")
+
+    monkeypatch.setattr(weather_client.httpx, "AsyncClient", FailingClient)
+    try:
+        r = client.get(f"/api/weather/live?lat={lat}&lon={lon}&name=London&country=United+Kingdom&refresh=true")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["stale"] is True
+        assert body["cached"] is True
+        assert "stale fallback" in body["freshness_label"]
+        assert attempts["count"] == 2
+    finally:
+        if original_cached:
+            db.set_cached_live(loc_key, original_cached)
