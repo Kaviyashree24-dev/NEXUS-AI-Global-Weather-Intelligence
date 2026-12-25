@@ -22,6 +22,11 @@ const NexusMap = {
   windParticles: [],
   windEnabled: true,
   windRaf: null,
+  rainCanvas: null,
+  rainCtx: null,
+  rainEnabled: true,
+  rainRaf: null,
+  rainZones: [],
   heatEnabled: false,
   layerMode: "temp",
   lastCities: [],
@@ -99,10 +104,18 @@ const NexusMap = {
     this.windCtx = this.windCanvas.getContext("2d");
     this._resizeWindCanvas();
 
+    // Mount Localized Falling Rain Drops Canvas overlay inside map container
+    this.rainCanvas = document.createElement("canvas");
+    this.rainCanvas.className = "rain-drops-canvas";
+    container.appendChild(this.rainCanvas);
+    this.rainCtx = this.rainCanvas.getContext("2d");
+    this._resizeRainCanvas();
+
     this.map.on("moveend zoomend resize", () => {
       if (this.heatEnabled) this._drawHeatOverlay();
       this._resizeWindCanvas();
       this._resetWindParticles();
+      this._resizeRainCanvas();
     });
 
     this.map.on("click", (e) => {
@@ -338,6 +351,153 @@ const NexusMap = {
     return this.windEnabled;
   },
 
+  /* ---------------- Localized Falling Rain Drops Over Rainy Locations ---------------- */
+  _isRainingStation(city) {
+    if (!city) return false;
+    const livePrecip = Number(city.precipitation || 0);
+    const dayRain = Number(city.precipitation_today || 0);
+    const wetIcon = ["drizzle", "rain", "rain-heavy", "storm"].includes(city.icon);
+    return livePrecip > 0 || wetIcon || dayRain >= 0.5;
+  },
+
+  _rainIntensity(city) {
+    const livePrecip = Number(city.precipitation || 0);
+    const dayRain = Number(city.precipitation_today || 0);
+    const heavy = city.icon === "storm" || city.icon === "rain-heavy" || livePrecip >= 3 || dayRain >= 20;
+    const moderate = city.icon === "rain" || livePrecip >= 0.5 || dayRain >= 5;
+    if (heavy) return { level: "heavy", count: 16, speed: 2.3, len: 13, radius: 42, color: "rgba(125, 211, 252, 0.92)", splash: "rgba(168, 85, 247, 0.62)", halo: "rgba(14, 165, 233, 0.16)" };
+    if (moderate) return { level: "moderate", count: 11, speed: 1.85, len: 10, radius: 34, color: "rgba(56, 189, 248, 0.88)", splash: "rgba(56, 217, 232, 0.55)", halo: "rgba(56, 189, 248, 0.12)" };
+    return { level: "light", count: 7, speed: 1.35, len: 7.5, radius: 26, color: "rgba(186, 230, 253, 0.8)", splash: "rgba(125, 211, 252, 0.42)", halo: "rgba(125, 211, 252, 0.08)" };
+  },
+
+  _resizeRainCanvas() {
+    if (!this.map || !this.rainCanvas) return;
+    const size = this.map.getSize();
+    this.rainCanvas.width = Math.max(10, size.x);
+    this.rainCanvas.height = Math.max(10, size.y);
+  },
+
+  _buildRainZones() {
+    this.rainZones = [];
+    if (!this.lastCities.length) return;
+    this.lastCities.forEach((city) => {
+      if (!this._isRainingStation(city)) return;
+      const cfg = this._rainIntensity(city);
+      const drops = Array.from({ length: cfg.count }, () => ({
+        ox: (Math.random() - 0.5) * cfg.radius * 1.9,
+        oy: Math.random() * 54 - 36,
+        spd: cfg.speed * (0.8 + Math.random() * 0.45),
+        len: cfg.len * (0.75 + Math.random() * 0.45),
+        alpha: 0.55 + Math.random() * 0.45,
+      }));
+      const splashes = Array.from({ length: cfg.level === "heavy" ? 3 : 2 }, (_, idx) => ({
+        ox: (Math.random() - 0.5) * cfg.radius * 1.1,
+        phase: (idx / 3) + Math.random() * 0.25,
+      }));
+      this.rainZones.push({ city, cfg, drops, splashes });
+    });
+  },
+
+  startRainDrops() {
+    if (!this.rainEnabled || this.rainRaf || !this.rainCanvas) return;
+    if (!this.rainZones.length) this._buildRainZones();
+    const frame = () => {
+      if (!this.rainEnabled || !this.map || !this.rainCtx) {
+        this.rainRaf = null;
+        return;
+      }
+      const w = this.rainCanvas.width, h = this.rainCanvas.height;
+      const ctx = this.rainCtx;
+      ctx.clearRect(0, 0, w, h);
+
+      for (let z = 0; z < this.rainZones.length; z++) {
+        const zone = this.rainZones[z];
+        const pt = this.map.latLngToContainerPoint([zone.city.latitude, zone.city.longitude]);
+        if (pt.x < -80 || pt.x > w + 80 || pt.y < -80 || pt.y > h + 80) continue;
+
+        const { cfg, drops, splashes } = zone;
+        const baseY = pt.y + 18;
+        const topY = pt.y - 38;
+
+        // Soft localized rain-cloud halo above the rainy city
+        const grad = ctx.createRadialGradient(pt.x, pt.y - 26, 2, pt.x, pt.y - 26, cfg.radius * 0.95);
+        grad.addColorStop(0, cfg.halo);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(pt.x, pt.y - 26, cfg.radius, cfg.radius * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Falling slanted teardrop rain streaks
+        ctx.lineCap = "round";
+        for (let i = 0; i < drops.length; i++) {
+          const d = drops[i];
+          const x = pt.x + d.ox;
+          const y = pt.y + d.oy;
+          const tilt = -2.2;
+          ctx.strokeStyle = cfg.color;
+          ctx.globalAlpha = d.alpha;
+          ctx.lineWidth = cfg.level === "heavy" ? 1.85 : 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + tilt, y + d.len);
+          ctx.stroke();
+
+          // Tiny bright droplet tip at bottom of streak
+          ctx.fillStyle = "#e0f2fe";
+          ctx.beginPath();
+          ctx.arc(x + tilt, y + d.len, cfg.level === "heavy" ? 1.25 : 0.95, 0, Math.PI * 2);
+          ctx.fill();
+
+          d.oy += d.spd;
+          d.ox -= d.spd * 0.22;
+          if (pt.y + d.oy > baseY) {
+            d.oy = -38 - Math.random() * 12;
+            d.ox = (Math.random() - 0.5) * cfg.radius * 1.9;
+          }
+        }
+        ctx.globalAlpha = 1;
+
+        // Expanding elliptical splash rings at ground level
+        for (let s = 0; s < splashes.length; s++) {
+          const sp = splashes[s];
+          sp.phase += 0.025;
+          if (sp.phase >= 1) {
+            sp.phase = 0;
+            sp.ox = (Math.random() - 0.5) * cfg.radius * 1.05;
+          }
+          const rx = 2 + sp.phase * 10;
+          const ry = 0.8 + sp.phase * 3.4;
+          ctx.strokeStyle = cfg.splash;
+          ctx.globalAlpha = (1 - sp.phase) * 0.85;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.ellipse(pt.x + sp.ox, baseY, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        // Suppress unused warning
+        void topY;
+      }
+
+      this.rainRaf = requestAnimationFrame(frame);
+    };
+    this.rainRaf = requestAnimationFrame(frame);
+  },
+
+  toggleRainDrops() {
+    this.rainEnabled = !this.rainEnabled;
+    if (this.rainEnabled) {
+      this._resizeRainCanvas();
+      this._buildRainZones();
+      this.startRainDrops();
+    } else if (this.rainCtx && this.rainCanvas) {
+      this.rainCtx.clearRect(0, 0, this.rainCanvas.width, this.rainCanvas.height);
+    }
+    return this.rainEnabled;
+  },
+
   /* ---------------- Metric Layer & IDW Heat Field ---------------- */
   setLayer(mode) {
     this.layerMode = mode;
@@ -498,6 +658,11 @@ const NexusMap = {
       this._resetWindParticles();
       this.startWindFlow();
     }
+    if (this.rainEnabled) {
+      this._resizeRainCanvas();
+      this._buildRainZones();
+      this.startRainDrops();
+    }
   },
 
   focusCity(city) {
@@ -508,8 +673,10 @@ const NexusMap = {
     if (this.map) setTimeout(() => {
       this.map.invalidateSize();
       this._resizeWindCanvas();
+      this._resizeRainCanvas();
       if (this.heatEnabled) this._drawHeatOverlay();
       if (this.windEnabled) this.startWindFlow();
+      if (this.rainEnabled) this.startRainDrops();
     }, 120);
   },
 };

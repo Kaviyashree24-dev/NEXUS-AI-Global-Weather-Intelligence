@@ -1024,6 +1024,10 @@ async function init() {
     const on = NexusMap.toggleRadar();
     e.currentTarget.classList.toggle("active", on);
   });
+  document.getElementById("layerRainDropsBtn")?.addEventListener("click", (e) => {
+    const on = NexusMap.toggleRainDrops();
+    e.currentTarget.classList.toggle("active", on);
+  });
   document.getElementById("layerWindFlowBtn")?.addEventListener("click", (e) => {
     const on = NexusMap.toggleWindFlow();
     e.currentTarget.classList.toggle("active", on);
