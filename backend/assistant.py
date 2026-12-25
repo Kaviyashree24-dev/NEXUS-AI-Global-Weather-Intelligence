@@ -427,15 +427,16 @@ async def handle_chat(
     is_ta = lang_iso == "ta"
     already_localized = lang_iso in ("en", "ta")
     translation_mode = "native"
-    intent = _detect_intent(text)
-    force_refresh = _wants_refresh(text)
+    route_text = translator.strip_language_instruction(text)
+    intent = _detect_intent(route_text)
+    force_refresh = _wants_refresh(route_text)
     prior_history = db.get_assistant_history(session_id, limit=40)
     prev_ctx: dict[str, Any] = {}
     for msg in prior_history:
         if msg["role"] == "assistant" and msg.get("metadata", {}).get("context"):
             prev_ctx.update(msg["metadata"]["context"])
     allow_geo = intent not in ("conversation_recap", "recent_data", "tsunami", "greeting", "general_qa")
-    extracted = await _extract_cities(text, allow_geocode=allow_geo)
+    extracted = await _extract_cities(route_text, allow_geocode=allow_geo)
     used_llm_flag = False
 
     # Resolve primary city using extracted -> previous context -> active dashboard city -> London
@@ -1028,24 +1029,45 @@ async def handle_chat(
             freshness_label = live.get("freshness_label") or ""
             fetched_at = live.get("fetched_at") or ""
             obs_time = cur.get("time", "").replace("T", " ") if cur.get("time") else "Latest"
+            cond_local = translator.localize_condition(cur.get("condition", ""), lang_iso)
+            t_val = cur.get("temperature")
+            h_val = cur.get("humidity")
+            w_val = cur.get("wind_speed")
+            r_val = cur.get("precipitation") or 0
+            # Plain-language explanation summary in Tamil / Hindi
+            explain_line = ""
+            if lang_iso == "ta":
+                t_desc = "மிக வெப்பமாக" if (t_val or 0) >= 34 else ("வெப்பமாக" if (t_val or 0) >= 28 else ("இனிமையாக" if (t_val or 0) >= 20 else "குளிராக"))
+                h_desc = "ஈரப்பதம் அதிகமாக" if (h_val or 0) >= 75 else ("மிதமான ஈரப்பதம்" if (h_val or 0) >= 45 else "வறண்ட காற்று")
+                r_desc = "தற்போது மழை பெய்து வருகிறது." if r_val > 0 else "தற்போது மழை இல்லை."
+                explain_line = f"\n\n**விளக்கம்:** {city_label} பகுதியில் தற்போது வானிலை **{t_desc}** ({t_val}°C) உள்ளது. {h_desc} ({h_val}%) மற்றும் காற்றின் வேகம் {w_val} km/h. {r_desc}"
+                speak_text = f"{city_label} தற்போதைய வெப்பநிலை {t_val} டிகிரி செல்சியஸ். வானிலை {cond_local}. ஈரப்பதம் {h_val} சதவீதம். காற்று மணிக்கு {w_val} கிலோமீட்டர் வேகம். {r_desc}"
+            elif lang_iso == "hi":
+                t_desc = "काफी गर्म" if (t_val or 0) >= 34 else ("गर्म" if (t_val or 0) >= 28 else ("सुहावना" if (t_val or 0) >= 20 else "ठंडा"))
+                r_desc = "अभी बारिश हो रही है।" if r_val > 0 else "अभी बारिश नहीं हो रही है।"
+                explain_line = f"\n\n**व्याख्या:** {city_label} में इस समय मौसम **{t_desc}** ({t_val}°C) है। आर्द्रता {h_val}% और हवा की गति {w_val} km/h है। {r_desc}"
+                speak_text = f"{city_label} का वर्तमान तापमान {t_val} डिग्री सेल्सियस है। मौसम {cond_local} है। नमी {h_val} प्रतिशत है। {r_desc}"
+            else:
+                speak_text = (
+                    f"{pack['weather_title'].format(city=city_label)}: "
+                    f"{pack['temp']} {t_val}°C, {cond_local}, {pack['hum']} {h_val}%, {pack['wind']} {w_val} km/h."
+                )
+
             reply = (
                 f"**{pack['weather_title'].format(city=city_label)}** ({freshness_label})\n"
-                f"• **{pack['temp']}:** {cur['temperature']}°C ({pack['feels']}: {cur['apparent_temperature']}°C) — **{cur['condition']}**\n"
+                f"• **{pack['temp']}:** {t_val}°C ({pack['feels']}: {cur['apparent_temperature']}°C) — **{cond_local}**\n"
                 f"• **{pack['hl']}:** {cur.get('temp_max', '—')}°C / {cur.get('temp_min', '—')}°C\n"
-                f"• **{pack['hum']}:** {cur['humidity']}% · **{pack['wind']}:** {cur['wind_speed']} km/h · **{pack['press']}:** {cur['pressure']} hPa · **{pack['rain']}:** {cur['precipitation']} mm\n"
+                f"• **{pack['hum']}:** {h_val}% · **{pack['wind']}:** {w_val} km/h · **{pack['press']}:** {cur['pressure']} hPa · **{pack['rain']}:** {r_val} mm\n"
                 f"• **{pack['obs']}:** {obs_time} ({live.get('timezone', 'local')})"
-            )
-            speak_text = (
-                f"{pack['weather_title'].format(city=city_label)}: "
-                f"{pack['temp']} {cur['temperature']}°C, {pack['hum']} {cur['humidity']}%, {pack['wind']} {cur['wind_speed']} km/h."
+                f"{explain_line}"
             )
             if lang_iso in translator._NATIVE_PACKS:
                 already_localized = True
                 translation_mode = "native"
             cards = [
-                {"label": pack["temp"], "value": f"{cur['temperature']}°C", "meta": cur["condition"]},
-                {"label": pack["hum"], "value": f"{cur['humidity']}%", "meta": f"{pack['feels']} {cur['apparent_temperature']}°C"},
-                {"label": pack["wind"], "value": f"{cur['wind_speed']} km/h", "meta": freshness_label or f"{cur['pressure']} hPa"},
+                {"label": pack["temp"], "value": f"{t_val}°C", "meta": cond_local},
+                {"label": pack["hum"], "value": f"{h_val}%", "meta": f"{pack['feels']} {cur['apparent_temperature']}°C"},
+                {"label": pack["wind"], "value": f"{w_val} km/h", "meta": freshness_label or f"{cur['pressure']} hPa"},
             ]
             data_source = "Open-Meteo Live Forecast API"
             limitations = "Point-grid observation/analysis updated periodically; say 'refresh' for a fresh fetch."

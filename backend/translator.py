@@ -360,12 +360,123 @@ def get_native_pack(iso_code: str) -> dict[str, str]:
     return _NATIVE_PACKS.get(iso_code, _NATIVE_PACKS["en"])
 
 
+_LANG_NAME_TO_ISO: dict[str, str] = {
+    "english": "en", "eng": "en",
+    "tamil": "ta", "thamizh": "ta", "tamizh": "ta", "tanglish": "ta",
+    "hindi": "hi", "hinglish": "hi",
+    "telugu": "te",
+    "malayalam": "ml",
+    "kannada": "kn",
+    "bengali": "bn", "bangla": "bn",
+    "marathi": "mr",
+    "gujarati": "gu",
+    "punjabi": "pa",
+    "urdu": "ur",
+    "spanish": "es", "espanol": "es", "español": "es",
+    "french": "fr", "francais": "fr", "français": "fr",
+    "german": "de", "deutsch": "de",
+    "portuguese": "pt", "portugues": "pt", "português": "pt",
+    "italian": "it", "italiano": "it",
+    "dutch": "nl", "nederlands": "nl",
+    "russian": "ru",
+    "arabic": "ar",
+    "japanese": "ja",
+    "korean": "ko",
+    "chinese": "zh", "mandarin": "zh",
+    "indonesian": "id", "bahasa": "id",
+    "turkish": "tr",
+    "thai": "th",
+    "vietnamese": "vi",
+    "swahili": "sw",
+}
+
+_LANG_NAMES_ALT = "|".join(sorted(_LANG_NAME_TO_ISO.keys(), key=len, reverse=True))
+_EXPLICIT_LANG_RE = re.compile(
+    rf"(?:\b(?:and\s+)?(?:explain|tell|say|speak|talk|reply|answer|respond|translate|write|give|show|describe)(?:\s+(?:it|this|that|me))?\s+(?:in|to|into)\s+|\bin\s+|\bto\s+)({_LANG_NAMES_ALT})\b"
+    rf"|\b({_LANG_NAMES_ALT})\s+(?:la|le|me|mein|m|language|translation|please|pls)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_explicit_language_request(text: str) -> Optional[str]:
+    """Detect explicit language requests written in English, e.g. 'explain it in tamil' or 'hindi me'."""
+    if not text:
+        return None
+    m = _EXPLICIT_LANG_RE.search(text)
+    if not m:
+        return None
+    name = (m.group(1) or m.group(2) or "").strip().lower()
+    return _LANG_NAME_TO_ISO.get(name)
+
+
+def strip_language_instruction(text: str) -> str:
+    """Remove trailing 'and explain it in tamil' / 'in hindi' phrases before intent/city parsing."""
+    if not text:
+        return text
+    cleaned = _EXPLICIT_LANG_RE.sub(" ", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.;:!?-")
+    return cleaned or text
+
+
+_CONDITION_TRANSLATIONS: dict[str, dict[str, str]] = {
+    "ta": {
+        "Clear sky": "தெளிவான வானம்",
+        "Mainly clear": "பெரும்பாலும் தெளிவான வானம்",
+        "Partly cloudy": "பகுதியளவு மேகமூட்டம்",
+        "Overcast": "முழு மேகமூட்டம்",
+        "Fog": "மூடுபனி",
+        "Depositing rime fog": "உறைபனி மூடுபனி",
+        "Light drizzle": "லேசான தூறல்",
+        "Moderate drizzle": "மிதமான தூறல்",
+        "Dense drizzle": "கடும் தூறல்",
+        "Slight rain": "லேசான மழை",
+        "Moderate rain": "மிதமான மழை",
+        "Heavy rain": "கனமழை",
+        "Slight rain showers": "லேசான மழைச்சாரல்",
+        "Moderate rain showers": "மிதமான மழைச்சாரல்",
+        "Violent rain showers": "கடும் மழைச்சாரல்",
+        "Thunderstorm": "இடி மின்னலுடன் மழை",
+        "Slight snowfall": "லேசான பனிப்பொழிவு",
+        "Moderate snowfall": "மிதமான பனிப்பொழிவு",
+        "Heavy snowfall": "கடும் பனிப்பொழிவு",
+    },
+    "hi": {
+        "Clear sky": "साफ आसमान",
+        "Mainly clear": "अधिकतर साफ आसमान",
+        "Partly cloudy": "आंशिक रूप से बादल",
+        "Overcast": "घने बादल",
+        "Fog": "कोहरा",
+        "Light drizzle": "हल्की बूंदाबांदी",
+        "Moderate drizzle": "मध्यम बूंदाबांदी",
+        "Slight rain": "हल्की बारिश",
+        "Moderate rain": "मध्यम बारिश",
+        "Heavy rain": "भारी बारिश",
+        "Thunderstorm": "गरज के साथ तूफान",
+        "Slight snowfall": "हल्की बर्फबारी",
+    },
+}
+
+
+def localize_condition(condition: str, iso_code: str) -> str:
+    if not condition:
+        return ""
+    table = _CONDITION_TRANSLATIONS.get(iso_code)
+    if table and condition in table:
+        return table[condition]
+    return condition
+
+
 def detect_language(text: str, requested_lang: str = "auto") -> str:
-    """Return ISO 639-1 language code from user text script, Latin hints, or requested dropdown value."""
+    """Return ISO 639-1 language code from explicit request, script, dropdown value, or Latin hints."""
     req = (requested_lang or "auto").strip().lower()
     req_iso = req.split("-")[0] if req != "auto" else "auto"
 
-    # Script detection always wins when user types directly in a non-Latin script
+    # 0. Explicit language instruction inside the message ALWAYS wins (e.g., "explain it in tamil")
+    explicit = detect_explicit_language_request(text or "")
+    if explicit:
+        return explicit
+
+    # 1. Script detection wins when user types directly in a non-Latin script
     t = text or ""
     if any("\u0b80" <= ch <= "\u0bff" for ch in t):
         return "ta"
@@ -401,11 +512,11 @@ def detect_language(text: str, requested_lang: str = "auto") -> str:
     if any("\u0e00" <= ch <= "\u0e7f" for ch in t):
         return "th"
 
-    # If user picked a specific language dropdown, honor it!
+    # 2. If user picked a specific language dropdown, honor it!
     if req_iso != "auto" and req_iso in SUPPORTED_LANGUAGES:
         return req_iso
 
-    # Lightweight Latin-script language hints when Auto-Detect is selected
+    # 3. Lightweight Latin-script language hints when Auto-Detect is selected
     low = f" {t.lower()} "
     if any(w in low for w in (" hola ", " clima ", " tiempo ", " pronóstico ", " lluvia ", " cómo está ", " en tokio", " buenos días ")):
         return "es"

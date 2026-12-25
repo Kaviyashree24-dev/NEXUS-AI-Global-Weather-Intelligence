@@ -582,6 +582,10 @@ def test_multilingual_assistant_languages(client: TestClient):
         ("الطقس في دبي", "ar-SA", "الطقس الحالي", "Dubai"),
         ("నమస్కారం", "te-IN", "నమస్కారం", None),
         ("കൊച്ചി കാലാവസ്ഥ", "ml-IN", "കാലാവസ്ഥ", "Kochi"),
+        ("coimbatore temperature and explain it in tamil", "ta-IN", "விளக்கம்:", "Coimbatore"),
+        ("weather in chennai explain in hindi", "hi-IN", "व्याख्या:", "Chennai"),
+        ("karur temperature in spanish", "es-ES", "Clima actual", "Karur"),
+        ("ooty weather in japanese", "ja-JP", "現在の天気", "Ooty"),
     ]
     for msg, exp_bcp47, exp_phrase, exp_city in cases:
         r = client.post("/api/assistant/chat", json={"message": msg, "session_id": sid, "language": "auto"})
