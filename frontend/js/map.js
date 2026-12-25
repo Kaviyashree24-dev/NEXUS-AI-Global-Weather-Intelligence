@@ -1,35 +1,31 @@
-/* NEXUS AI Interactive Global Weather Map (Leaflet.js + Esri Dark Gray Canvas + IDW Heat Field) */
+/* NEXUS AI Interactive Global Weather Map
+ * - Esri Natural-Color Satellite Earth / Atlas / Terrain basemaps (keyless)
+ * - Live RainViewer Global Precipitation Radar (13 past frames + playback)
+ * - Station-interpolated Animated Wind Flow Streamlines (live Open-Meteo vectors)
+ * - IDW Thermal / Rain / Wind Canvas Heat Field
+ * - Atmospheric Floating Weather Station Pins (with pulsing ripple on wet/selected)
+ */
 const NexusMap = {
   map: null,
   markersLayer: null,
   heatCanvasLayer: null,
+  radarLayer: null,
+  radarFrames: [],
+  radarHost: "",
+  radarIndex: -1,
+  radarEnabled: true,
+  radarOpacity: 0.72,
+  radarPlaying: false,
+  radarTimer: null,
+  windCanvas: null,
+  windCtx: null,
+  windParticles: [],
+  windEnabled: true,
+  windRaf: null,
   heatEnabled: false,
   layerMode: "temp",
   lastCities: [],
   lastActive: null,
-
-  tempColor(temp) {
-    if (temp == null) return "#64748b";
-    if (temp < 10) return "#3b82f6";
-    if (temp < 22) return "#14b8a6";
-    if (temp < 30) return "#f59e0b";
-    return "#ef4444";
-  },
-
-  rainColor(rain) {
-    if (rain == null || rain < 0.2) return "#475569";
-    if (rain < 5) return "#38bdf8";
-    if (rain < 20) return "#0284c7";
-    return "#22d3ee";
-  },
-
-  windColor(wind) {
-    if (wind == null) return "#64748b";
-    if (wind < 10) return "#10b981";
-    if (wind < 22) return "#38bdf8";
-    if (wind < 35) return "#f59e0b";
-    return "#ef4444";
-  },
 
   BASEMAPS: {
     satellite: {
@@ -52,6 +48,40 @@ const NexusMap = {
   refLayer: null,
   basemapStyle: "satellite",
 
+  weatherGlyph(icon, rain) {
+    if (icon === "storm") return "⛈";
+    if (icon === "rain-heavy" || (rain || 0) >= 10) return "🌧";
+    if (icon === "rain" || icon === "drizzle" || (rain || 0) >= 0.3) return "🌦";
+    if (icon === "snow") return "❄";
+    if (icon === "fog") return "🌫";
+    if (icon === "cloud") return "☁";
+    if (icon === "cloud-sun") return "⛅";
+    return "☀";
+  },
+
+  tempColor(temp) {
+    if (temp == null) return "#64748b";
+    if (temp < 10) return "#38bdf8";
+    if (temp < 22) return "#2dd4bf";
+    if (temp < 30) return "#f59e0b";
+    return "#ef4444";
+  },
+
+  rainColor(rain) {
+    if (rain == null || rain < 0.2) return "#64748b";
+    if (rain < 5) return "#38bdf8";
+    if (rain < 20) return "#0ea5e9";
+    return "#a855f7";
+  },
+
+  windColor(wind) {
+    if (wind == null) return "#64748b";
+    if (wind < 10) return "#34d399";
+    if (wind < 22) return "#38bdf8";
+    if (wind < 35) return "#f59e0b";
+    return "#ef4444";
+  },
+
   init(onSelectCity) {
     const container = document.getElementById("globalMap");
     if (!container || this.map) return;
@@ -60,11 +90,21 @@ const NexusMap = {
     this.map = L.map("globalMap", { center: [20, 20], zoom: 2, minZoom: 2, maxZoom: 12, worldCopyJump: true });
 
     this.setBasemap("satellite");
-
     this.markersLayer = L.layerGroup().addTo(this.map);
-    this.map.on("moveend zoomend", () => {
+
+    // Mount Wind Streamline Canvas overlay inside map container
+    this.windCanvas = document.createElement("canvas");
+    this.windCanvas.className = "wind-flow-canvas";
+    container.appendChild(this.windCanvas);
+    this.windCtx = this.windCanvas.getContext("2d");
+    this._resizeWindCanvas();
+
+    this.map.on("moveend zoomend resize", () => {
       if (this.heatEnabled) this._drawHeatOverlay();
+      this._resizeWindCanvas();
+      this._resetWindParticles();
     });
+
     this.map.on("click", (e) => {
       const lat = Math.round(e.latlng.lat * 100) / 100;
       const lon = Math.round(e.latlng.lng * 100) / 100;
@@ -78,6 +118,9 @@ const NexusMap = {
         });
       }
     });
+
+    // Load real live RainViewer precipitation radar frames automatically
+    this.loadRadar();
   },
 
   setBasemap(style) {
@@ -88,26 +131,227 @@ const NexusMap = {
     if (this.refLayer) { this.map.removeLayer(this.refLayer); this.refLayer = null; }
     this.baseLayer = L.tileLayer(cfg.base, { attribution: cfg.attribution, maxZoom: 16 }).addTo(this.map);
     if (cfg.ref) {
-      this.refLayer = L.tileLayer(cfg.ref, { maxZoom: 16, opacity: 0.9 }).addTo(this.map);
+      this.refLayer = L.tileLayer(cfg.ref, { maxZoom: 16, opacity: 0.88 }).addTo(this.map);
     }
     this.baseLayer.bringToBack?.();
+    if (this.radarLayer) this.radarLayer.bringToFront?.();
     if (this.heatCanvasLayer) this.heatCanvasLayer.bringToFront?.();
     if (this.markersLayer) this.markersLayer.bringToFront?.();
   },
 
+  /* ---------------- Live RainViewer Global Precipitation Radar ---------------- */
+  async loadRadar() {
+    const label = document.getElementById("radarTimeLabel");
+    try {
+      const resp = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      this.radarHost = data.host || "https://tilecache.rainviewer.com";
+      this.radarFrames = (data.radar && data.radar.past) || [];
+      if (!this.radarFrames.length) throw new Error("No radar frames");
+
+      const slider = document.getElementById("radarFrameSlider");
+      if (slider) {
+        slider.min = "0";
+        slider.max = String(this.radarFrames.length - 1);
+        slider.value = String(this.radarFrames.length - 1);
+      }
+      this.radarIndex = this.radarFrames.length - 1;
+      if (this.radarEnabled) this.setRadarFrame(this.radarIndex);
+      else if (label) label.textContent = "Radar paused";
+    } catch (_) {
+      if (label) label.textContent = "Radar unavailable";
+    }
+  },
+
+  setRadarFrame(index) {
+    if (!this.map || !this.radarFrames.length) return;
+    const clamped = Math.max(0, Math.min(this.radarFrames.length - 1, index));
+    this.radarIndex = clamped;
+    const frame = this.radarFrames[clamped];
+    const url = `${this.radarHost}${frame.path}/256/{z}/{x}/{y}/4/1_1.png`;
+    if (this.radarLayer) this.map.removeLayer(this.radarLayer);
+    this.radarLayer = L.tileLayer(url, {
+      opacity: this.radarOpacity,
+      maxZoom: 12,
+      zIndex: 350,
+      attribution: "Radar &copy; RainViewer",
+    }).addTo(this.map);
+
+    const slider = document.getElementById("radarFrameSlider");
+    if (slider) slider.value = String(clamped);
+    const label = document.getElementById("radarTimeLabel");
+    if (label) {
+      const dt = new Date(frame.time * 1000);
+      label.textContent = `${dt.toISOString().slice(11, 16)} UTC · Live`;
+    }
+  },
+
+  toggleRadar() {
+    this.radarEnabled = !this.radarEnabled;
+    if (this.radarEnabled) {
+      if (this.radarFrames.length) this.setRadarFrame(this.radarIndex >= 0 ? this.radarIndex : this.radarFrames.length - 1);
+      else this.loadRadar();
+    } else {
+      this.stopRadarPlay();
+      if (this.radarLayer && this.map) {
+        this.map.removeLayer(this.radarLayer);
+        this.radarLayer = null;
+      }
+      const label = document.getElementById("radarTimeLabel");
+      if (label) label.textContent = "Radar hidden";
+    }
+    return this.radarEnabled;
+  },
+
+  setRadarOpacity(val) {
+    this.radarOpacity = Math.max(0.1, Math.min(1, Number(val)));
+    if (this.radarLayer) this.radarLayer.setOpacity(this.radarOpacity);
+  },
+
+  toggleRadarPlay() {
+    if (this.radarPlaying) {
+      this.stopRadarPlay();
+      return false;
+    }
+    if (!this.radarEnabled) this.toggleRadar();
+    if (!this.radarFrames.length) return false;
+    this.radarPlaying = true;
+    const btn = document.getElementById("radarPlayBtn");
+    if (btn) btn.textContent = "⏸";
+    this.radarTimer = setInterval(() => {
+      const next = (this.radarIndex + 1) % this.radarFrames.length;
+      this.setRadarFrame(next);
+    }, 650);
+    return true;
+  },
+
+  stopRadarPlay() {
+    this.radarPlaying = false;
+    if (this.radarTimer) {
+      clearInterval(this.radarTimer);
+      this.radarTimer = null;
+    }
+    const btn = document.getElementById("radarPlayBtn");
+    if (btn) btn.textContent = "▶";
+  },
+
+  /* ---------------- Animated Station-Interpolated Wind Streamlines ---------------- */
+  _resizeWindCanvas() {
+    if (!this.map || !this.windCanvas) return;
+    const size = this.map.getSize();
+    this.windCanvas.width = Math.max(10, size.x);
+    this.windCanvas.height = Math.max(10, size.y);
+  },
+
+  _windVectors() {
+    if (!this.map || !this.lastCities.length) return [];
+    return this.lastCities.map((c) => {
+      const pt = this.map.latLngToContainerPoint([c.latitude, c.longitude]);
+      const spd = Math.max(3, Number(c.wind_speed ?? 12));
+      // Meteorological wind direction = FROM which wind blows -> convert to flow vector TO direction
+      const dirRad = (((Number(c.wind_direction ?? 225) + 180) % 360) * Math.PI) / 180;
+      return { x: pt.x, y: pt.y, u: Math.sin(dirRad) * spd, v: -Math.cos(dirRad) * spd };
+    });
+  },
+
+  _sampleWind(x, y, vecs) {
+    let su = 0, sv = 0, den = 0;
+    for (let i = 0; i < vecs.length; i++) {
+      const dx = x - vecs[i].x, dy = y - vecs[i].y;
+      const w = 1 / (dx * dx + dy * dy + 2400);
+      su += w * vecs[i].u;
+      sv += w * vecs[i].v;
+      den += w;
+    }
+    if (!den) return { u: 0.6, v: -0.1, spd: 8 };
+    const u = su / den, v = sv / den;
+    return { u, v, spd: Math.hypot(u, v) };
+  },
+
+  _resetWindParticles() {
+    if (!this.windCanvas) return;
+    const w = this.windCanvas.width, h = this.windCanvas.height;
+    const count = Math.min(180, Math.max(90, Math.floor((w * h) / 2600)));
+    this.windParticles = Array.from({ length: count }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      age: Math.floor(Math.random() * 65),
+      maxAge: 55 + Math.floor(Math.random() * 55),
+    }));
+    if (this.windCtx) this.windCtx.clearRect(0, 0, w, h);
+  },
+
+  startWindFlow() {
+    if (!this.windEnabled || this.windRaf || !this.windCanvas) return;
+    if (!this.windParticles.length) this._resetWindParticles();
+    const step = () => {
+      if (!this.windEnabled || !this.map || !this.windCtx) {
+        this.windRaf = null;
+        return;
+      }
+      const w = this.windCanvas.width, h = this.windCanvas.height;
+      const ctx = this.windCtx;
+      // Soft trail fade
+      ctx.globalCompositeOperation = "destination-in";
+      ctx.fillStyle = "rgba(0, 0, 0, 0.90)";
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = "source-over";
+
+      const vecs = this._windVectors();
+      ctx.lineWidth = 1.3;
+      for (let i = 0; i < this.windParticles.length; i++) {
+        const p = this.windParticles[i];
+        const s = this._sampleWind(p.x, p.y, vecs);
+        const scale = 0.085;
+        const nx = p.x + s.u * scale;
+        const ny = p.y + s.v * scale;
+        const alpha = Math.sin((p.age / p.maxAge) * Math.PI) * 0.72;
+        ctx.strokeStyle = s.spd > 20
+          ? `rgba(125, 211, 252, ${alpha.toFixed(2)})`
+          : `rgba(56, 217, 232, ${(alpha * 0.85).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        p.x = nx; p.y = ny; p.age += 1;
+        if (p.age >= p.maxAge || p.x < 0 || p.x > w || p.y < 0 || p.y > h) {
+          p.x = Math.random() * w;
+          p.y = Math.random() * h;
+          p.age = 0;
+        }
+      }
+      this.windRaf = requestAnimationFrame(step);
+    };
+    this.windRaf = requestAnimationFrame(step);
+  },
+
+  toggleWindFlow() {
+    this.windEnabled = !this.windEnabled;
+    if (this.windEnabled) {
+      this._resetWindParticles();
+      this.startWindFlow();
+    } else if (this.windCtx && this.windCanvas) {
+      this.windCtx.clearRect(0, 0, this.windCanvas.width, this.windCanvas.height);
+    }
+    return this.windEnabled;
+  },
+
+  /* ---------------- Metric Layer & IDW Heat Field ---------------- */
   setLayer(mode) {
     this.layerMode = mode;
     const legend = document.getElementById("mapLegend");
     if (legend) {
       if (mode === "rain") {
-        legend.innerHTML = `<span class="legend-dot" style="background:#475569"></span><span>Dry</span><span class="legend-dot" style="background:#38bdf8"></span><span>&lt;5 mm</span><span class="legend-dot" style="background:#0284c7"></span><span>5–20 mm</span><span class="legend-dot" style="background:#22d3ee"></span><span>&gt;20 mm</span>`;
+        legend.innerHTML = `<span class="legend-dot" style="background:#64748b"></span><span>Dry</span><span class="legend-dot" style="background:#38bdf8"></span><span>&lt;5 mm</span><span class="legend-dot" style="background:#0ea5e9"></span><span>5–20 mm</span><span class="legend-dot" style="background:#a855f7"></span><span>&gt;20 mm</span>`;
       } else if (mode === "wind") {
-        legend.innerHTML = `<span class="legend-dot" style="background:#10b981"></span><span>&lt;10 km/h</span><span class="legend-dot" style="background:#38bdf8"></span><span>10–22</span><span class="legend-dot" style="background:#f59e0b"></span><span>22–35</span><span class="legend-dot" style="background:#ef4444"></span><span>&gt;35 km/h</span>`;
+        legend.innerHTML = `<span class="legend-dot" style="background:#34d399"></span><span>&lt;10 km/h</span><span class="legend-dot" style="background:#38bdf8"></span><span>10–22</span><span class="legend-dot" style="background:#f59e0b"></span><span>22–35</span><span class="legend-dot" style="background:#ef4444"></span><span>&gt;35 km/h</span>`;
       } else {
         legend.innerHTML = `<span class="legend-dot temp-cold"></span><span>&lt;10°C</span><span class="legend-dot temp-mild"></span><span>10–22°C</span><span class="legend-dot temp-warm"></span><span>22–30°C</span><span class="legend-dot temp-hot"></span><span>&gt;30°C</span>`;
       }
       if (this.heatEnabled) {
-        legend.innerHTML += `<span style="margin-left:auto;font-size:10.5px;color:#22d3ee;">Station-interpolated field</span>`;
+        legend.innerHTML += `<span style="margin-left:auto;font-size:10.5px;color:#38d9e8;">IDW field</span>`;
       }
     }
     if (this.lastCities.length) this.renderStations(this.lastCities, this.lastActive);
@@ -136,19 +380,18 @@ const NexusMap = {
     const bounds = this.map.getBounds();
     const size = this.map.getSize();
     const canvas = document.createElement("canvas");
-    const scale = 3; // lightweight crisp downsampled interpolation canvas
+    const scale = 3;
     const cw = Math.max(80, Math.floor(size.x / scale));
     const ch = Math.max(60, Math.floor(size.y / scale));
     canvas.width = cw;
     canvas.height = ch;
     const ctx = canvas.getContext("2d");
 
-    const pts = this.lastCities
-      .map((c) => {
-        const pt = this.map.latLngToContainerPoint([c.latitude, c.longitude]);
-        const val = this.layerMode === "rain" ? (c.precipitation_today || 0) : this.layerMode === "wind" ? (c.wind_speed || 0) : (c.temperature ?? 15);
-        return { x: pt.x / scale, y: pt.y / scale, v: val };
-      });
+    const pts = this.lastCities.map((c) => {
+      const pt = this.map.latLngToContainerPoint([c.latitude, c.longitude]);
+      const val = this.layerMode === "rain" ? (c.precipitation_today || 0) : this.layerMode === "wind" ? (c.wind_speed || 0) : (c.temperature ?? 15);
+      return { x: pt.x / scale, y: pt.y / scale, v: val };
+    });
 
     const img = ctx.createImageData(cw, ch);
     for (let y = 0; y < ch; y++) {
@@ -165,12 +408,11 @@ const NexusMap = {
         let r = 14, g = 165, b = 233, a = 62;
         if (this.layerMode === "rain") {
           const t = Math.min(1, val / 30);
-          r = 12; g = Math.round(110 + t * 120); b = Math.round(180 + t * 75); a = Math.round(18 + t * 95);
+          r = Math.round(14 + t * 145); g = Math.round(120 + t * 40); b = Math.round(215 + t * 35); a = Math.round(18 + t * 92);
         } else if (this.layerMode === "wind") {
           const t = Math.min(1, val / 40);
-          r = Math.round(16 + t * 225); g = Math.round(185 - t * 95); b = Math.round(130 - t * 65); a = Math.round(35 + t * 70);
+          r = Math.round(16 + t * 225); g = Math.round(185 - t * 95); b = Math.round(130 - t * 65); a = Math.round(32 + t * 68);
         } else {
-          // Temperature: blue (-5) -> teal (15) -> amber (26) -> coral (35+)
           const t = Math.max(0, Math.min(1, (val + 2) / 36));
           if (t < 0.45) {
             const k = t / 0.45;
@@ -183,7 +425,7 @@ const NexusMap = {
             g = Math.round(184 * (1 - k) + 68 * k);
             b = Math.round(166 * (1 - k) + 68 * k);
           }
-          a = 68;
+          a = 64;
         }
         const idx = (y * cw + x) * 4;
         img.data[idx] = r; img.data[idx + 1] = g; img.data[idx + 2] = b; img.data[idx + 3] = a;
@@ -191,54 +433,71 @@ const NexusMap = {
     }
     ctx.putImageData(img, 0, 0);
 
-    this.heatCanvasLayer = L.imageOverlay(canvas.toDataURL(), bounds, { opacity: 0.78, interactive: false }).addTo(this.map);
+    this.heatCanvasLayer = L.imageOverlay(canvas.toDataURL(), bounds, { opacity: 0.72, interactive: false }).addTo(this.map);
     this.markersLayer.bringToFront?.();
   },
 
+  /* ---------------- Atmospheric Floating Weather Station Pins ---------------- */
   renderStations(cities, activeCity) {
     if (!this.map) return;
     this.lastCities = cities;
     this.lastActive = activeCity;
     this.markersLayer.clearLayers();
 
+    // Only show city text on selected + key spaced stations at low zoom to prevent clutter
+    const MAJOR_LABELS = new Set(["London", "New York", "Tokyo", "Singapore", "Cairo", "Cape Town", "Sydney", "São Paulo", "Dubai"]);
+
     cities.forEach((city) => {
       const color = this.layerMode === "rain" ? this.rainColor(city.precipitation_today)
         : this.layerMode === "wind" ? this.windColor(city.wind_speed)
         : this.tempColor(city.temperature);
       const isSelected = activeCity && Math.abs(city.latitude - activeCity.latitude) < 0.05 && Math.abs(city.longitude - activeCity.longitude) < 0.05;
-      const radius = this.layerMode === "rain"
-        ? Math.min(18, Math.max(7, 7 + (city.precipitation_today || 0) * 0.25))
-        : (isSelected ? 11 : 8);
+      const isRainy = (city.precipitation || 0) >= 0.1 || (city.precipitation_today || 0) >= 2.0;
 
-      const marker = L.circleMarker([city.latitude, city.longitude], {
-        radius, fillColor: color, color: isSelected ? "#22d3ee" : "#ffffff",
-        weight: isSelected ? 3 : 1.5, opacity: 1, fillOpacity: 0.92,
+      const tempText = city.temperature != null ? `${city.temperature.toFixed(0)}°` : "—";
+      const rainText = `${(city.precipitation_today || 0).toFixed(1)}mm`;
+      const windText = `${Math.round(city.wind_speed ?? 0)}km/h`;
+      const valueText = this.layerMode === "rain" ? rainText : this.layerMode === "wind" ? windText : tempText;
+      const glyph = this.weatherGlyph(city.icon, city.precipitation);
+      const showName = isSelected || MAJOR_LABELS.has(city.name);
+
+      const icon = L.divIcon({
+        className: "nx-pin-wrap",
+        iconSize: [0, 0],
+        html: `<div class="nx-pin ${isSelected ? "selected" : ""} ${isRainy ? "rain-active" : ""}" style="--pin-color:${color}">
+          <span class="nx-pin-ico">${glyph}</span>
+          ${showName ? `<span class="nx-pin-name">${escapeHtml(city.name)}</span>` : ""}
+          <span>${valueText}</span>
+        </div>`,
       });
 
-      const tempText = city.temperature != null ? `${city.temperature.toFixed(1)}°C` : "—";
-      const rainText = `${(city.precipitation_today || 0).toFixed(1)} mm`;
-      const windText = `${city.wind_speed ?? "—"} km/h`;
-      const label = this.layerMode === "rain" ? rainText : this.layerMode === "wind" ? windText : tempText;
+      const marker = L.marker([city.latitude, city.longitude], { icon, zIndexOffset: isSelected ? 800 : (isRainy ? 300 : 100) });
 
-      marker.bindTooltip(`${city.name}: ${label}`, { direction: "top", offset: [0, -8] });
+      marker.bindTooltip(`${city.name}: ${city.temperature?.toFixed(1) ?? "—"}°C · ${city.condition || ""} · Rain ${(city.precipitation_today || 0).toFixed(1)} mm`, { direction: "top", offset: [0, -16] });
       marker.bindPopup(`
-        <div style="font-family: Inter, sans-serif; min-width: 170px; color: #0f172a;">
-          <div style="font-weight: 700; font-size: 13px;">${escapeHtml(city.name)}, ${escapeHtml(city.country || "")}</div>
+        <div style="font-family: Inter, sans-serif; min-width: 185px; color: #0f172a;">
+          <div style="font-weight: 700; font-size: 13px;">${glyph} ${escapeHtml(city.name)}, ${escapeHtml(city.country || "")}</div>
           <div style="font-size: 11.5px; color: #475569; margin: 2px 0 6px;">${escapeHtml(city.condition || "")}</div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 3px; font-size: 11px; font-family: JetBrains Mono, monospace;">
-            <span>Temp: <b>${tempText}</b></span><span>RH: <b>${city.humidity ?? "—"}%</b></span>
-            <span>Wind: <b>${windText}</b></span><span>Rain: <b>${rainText}</b></span>
+            <span>Temp: <b>${city.temperature?.toFixed(1) ?? "—"}°C</b></span><span>RH: <b>${city.humidity ?? "—"}%</b></span>
+            <span>Wind: <b>${city.wind_speed ?? "—"} km/h</b></span><span>Rain: <b>${(city.precipitation_today || 0).toFixed(1)} mm</b></span>
           </div>
         </div>`);
-      marker.on("click", () => {
+      marker.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
         if (this.onSelectCity) {
-          this.onSelectCity({ name: city.name, country: city.country, admin1: city.admin1 || "", latitude: city.latitude, longitude: city.longitude });
+          this.onSelectCity({ name: city.name, country: city.country, admin1: city.admin1 || "", also_known_as: city.also_known_as || "", latitude: city.latitude, longitude: city.longitude });
         }
       });
       marker.addTo(this.markersLayer);
     });
 
     if (this.heatEnabled) this._drawHeatOverlay();
+    if (this.windEnabled) {
+      this._resizeWindCanvas();
+      this._resetWindParticles();
+      this.startWindFlow();
+    }
   },
 
   focusCity(city) {
@@ -246,6 +505,11 @@ const NexusMap = {
   },
 
   invalidate() {
-    if (this.map) setTimeout(() => { this.map.invalidateSize(); if (this.heatEnabled) this._drawHeatOverlay(); }, 120);
+    if (this.map) setTimeout(() => {
+      this.map.invalidateSize();
+      this._resizeWindCanvas();
+      if (this.heatEnabled) this._drawHeatOverlay();
+      if (this.windEnabled) this.startWindFlow();
+    }, 120);
   },
 };

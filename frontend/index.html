@@ -463,13 +463,24 @@
                   <p class="panel-desc">Real Earth satellite view — click anywhere on the globe to inspect coordinates, or switch basemap below.</p>
                 </div>
                 <div class="map-controls-inline">
-                  <button class="chip-btn active" data-map-layer="temp" id="layerTempBtn">Temperature</button>
-                  <button class="chip-btn" data-map-layer="rain" id="layerRainBtn">Rainfall</button>
+                  <button class="chip-btn active" data-map-layer="temp" id="layerTempBtn">Temp</button>
+                  <button class="chip-btn" data-map-layer="rain" id="layerRainBtn">Rain</button>
                   <button class="chip-btn" data-map-layer="wind" id="layerWindBtn">Wind</button>
+                  <button class="chip-btn active" id="layerRadarBtn" title="Real live global precipitation radar (RainViewer)">Rain Radar</button>
+                  <button class="chip-btn active" id="layerWindFlowBtn" title="Animated wind streamlines interpolated from live stations">Wind Flow</button>
                   <button class="chip-btn" id="layerHeatFieldBtn" title="Station-interpolated thermal canvas overlay">Heat Field</button>
                 </div>
               </div>
               <div id="globalMap" class="map-container"></div>
+              <div class="radar-timeline" id="radarTimeline">
+                <button type="button" class="radar-play-btn" id="radarPlayBtn" title="Play/Pause live precipitation radar" aria-label="Play radar">▶</button>
+                <input type="range" id="radarFrameSlider" min="0" max="12" value="12" style="flex:1;min-width:110px;" aria-label="Radar time frame" />
+                <span class="radar-time-label" id="radarTimeLabel">Loading radar…</span>
+                <label style="display:inline-flex;align-items:center;gap:5px;color:var(--ink-muted);font-size:10.5px;">
+                  Opacity <input type="range" id="radarOpacitySlider" min="0.15" max="1" step="0.05" value="0.72" style="width:62px;" />
+                </label>
+                <span class="radar-source-tag">Radar: RainViewer · Wind: 20-station flow</span>
+              </div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;">
                 <div class="map-legend" id="mapLegend" style="margin-top:0;">
                   <span class="legend-dot temp-cold"></span><span>&lt;10°C</span>

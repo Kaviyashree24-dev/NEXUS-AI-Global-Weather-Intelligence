@@ -444,3 +444,115 @@ html, body {
   .kpi-grid, .telemetry-band { grid-template-columns: 1fr; }
   .kpi-card { border-right: 0; }
 }
+
+/* ---------------- Atmospheric Map Pins, Rain Radar & Wind Flow ---------------- */
+.nx-pin-wrap {
+  background: transparent;
+  border: 0;
+}
+.nx-pin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 999px;
+  background: rgba(6, 14, 28, 0.88);
+  border: 1.5px solid var(--pin-color, #38d9e8);
+  color: #f1f5f9;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55), 0 0 10px color-mix(in srgb, var(--pin-color, #38d9e8) 38%, transparent);
+  transform: translate(-50%, -50%);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.nx-pin:hover {
+  transform: translate(-50%, -56%) scale(1.08);
+  z-index: 999;
+}
+.nx-pin.selected {
+  background: rgba(9, 25, 48, 0.96);
+  border-color: #38d9e8;
+  box-shadow: 0 0 0 2px rgba(56, 217, 232, 0.4), 0 4px 18px rgba(56, 217, 232, 0.35);
+}
+.nx-pin .nx-pin-ico {
+  font-size: 12px;
+  line-height: 1;
+}
+.nx-pin .nx-pin-name {
+  font-family: var(--font-sans, Inter, sans-serif);
+  font-size: 10px;
+  color: #cbd5e1;
+  font-weight: 600;
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-pin.rain-active::after,
+.nx-pin.selected::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 1.5px solid var(--pin-color, #38d9e8);
+  opacity: 0;
+  animation: nxPinRipple 2.2s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes nxPinRipple {
+  0% { transform: scale(0.85); opacity: 0.8; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+
+.wind-flow-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 420;
+}
+
+.radar-timeline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: #060d1b;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+}
+.radar-timeline input[type="range"] {
+  accent-color: var(--cyan);
+  height: 4px;
+  cursor: pointer;
+}
+.radar-play-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--rule-strong);
+  background: rgba(56, 217, 232, 0.12);
+  color: var(--cyan);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.radar-play-btn:hover { background: rgba(56, 217, 232, 0.24); }
+.radar-time-label {
+  font-family: var(--font-mono);
+  color: var(--glacier);
+  min-width: 118px;
+}
+.radar-source-tag {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+

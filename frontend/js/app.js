@@ -1020,6 +1020,26 @@ async function init() {
     const on = NexusMap.toggleHeatField();
     e.currentTarget.classList.toggle("active", on);
   });
+  document.getElementById("layerRadarBtn")?.addEventListener("click", (e) => {
+    const on = NexusMap.toggleRadar();
+    e.currentTarget.classList.toggle("active", on);
+  });
+  document.getElementById("layerWindFlowBtn")?.addEventListener("click", (e) => {
+    const on = NexusMap.toggleWindFlow();
+    e.currentTarget.classList.toggle("active", on);
+  });
+  document.getElementById("radarPlayBtn")?.addEventListener("click", () => NexusMap.toggleRadarPlay());
+  document.getElementById("radarFrameSlider")?.addEventListener("input", (e) => {
+    NexusMap.stopRadarPlay();
+    if (!NexusMap.radarEnabled) {
+      NexusMap.toggleRadar();
+      document.getElementById("layerRadarBtn")?.classList.add("active");
+    }
+    NexusMap.setRadarFrame(Number(e.target.value));
+  });
+  document.getElementById("radarOpacitySlider")?.addEventListener("input", (e) => {
+    NexusMap.setRadarOpacity(Number(e.target.value));
+  });
   document.querySelectorAll("[data-basemap]").forEach((btn) => {
     btn.onclick = () => {
       document.querySelectorAll("[data-basemap]").forEach((b) => b.classList.remove("active"));

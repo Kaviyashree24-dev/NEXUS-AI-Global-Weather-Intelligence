@@ -638,7 +638,7 @@ async def fetch_global_snapshot() -> list[dict[str, Any]]:
     params = {
         "latitude": lats,
         "longitude": lons,
-        "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,pressure_msl",
+        "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl",
         "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
         "timezone": "auto",
         "forecast_days": 1,
@@ -671,6 +671,7 @@ async def fetch_global_snapshot() -> list[dict[str, Any]]:
                 "precipitation": cur.get("precipitation"),
                 "precipitation_today": _idx(daily.get("precipitation_sum"), 0),
                 "wind_speed": cur.get("wind_speed_10m"),
+                "wind_direction": cur.get("wind_direction_10m"),
                 "pressure": cur.get("pressure_msl"),
                 "weather_code": cur.get("weather_code"),
                 "condition": label,
