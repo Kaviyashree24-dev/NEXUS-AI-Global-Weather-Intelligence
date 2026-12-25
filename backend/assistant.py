@@ -305,7 +305,11 @@ def _detect_intent(text: str) -> str:
         return "conversation_recap"
 
     # 2. Recent SQLite data summary & Live USGS tsunami/seismic watch
-    if any(k in low for k in ("tsunami", "tidal wave", "சுனாமி")):
+    if any(k in low for k in (
+        "tsunami", "tidal wave", "wave origin", "generating wave", "generate wave",
+        "where are waves", "waves near", "before attack", "coast at risk",
+        "சுனாமி", "அலை உருவாக", "அலை",
+    )):
         return "tsunami"
     if any(k in low for k in ("recent data", "recent update", "recent weather", "recent search", "recent prediction", "recent activity", "latest data", "latest update", "what did i search", "show recent", "சமீபத்திய")):
         return "recent_data"
@@ -670,23 +674,39 @@ async def handle_chat(
             fetched_at = tsu.get("fetched_at") or ""
             freshness_label = "Cached" if tsu.get("cached") else "Live · just fetched"
             if events:
-                ev_lines = [
-                    f"  • **M{e['magnitude']}** — {e['place']} (depth {e['depth_km']} km, `{(e['time_utc'] or '')[:16].replace('T', ' ')} UTC`)"
-                    for e in events[:5]
-                ]
+                ev_lines = []
+                for e in events[:5]:
+                    near = e.get("nearest_coastal_cities") or []
+                    near_txt = (
+                        "\n    ↳ Nearest coasts: " + " • ".join(
+                            f"**{c['name']}, {c['country']}** ({c['distance_km']:,} km, {c['eta_label']} deep-water ETA)"
+                            for c in near[:3]
+                        )
+                        if near
+                        else ""
+                    )
+                    ev_lines.append(
+                        f"  • **M{e['magnitude']}** — {e['place']} ({e['latitude']:.2f}°, {e['longitude']:.2f}° · depth {e['depth_km']} km · `{(e['time_utc'] or '')[:16].replace('T', ' ')} UTC`){near_txt}"
+                    )
                 reply = (
-                    f"**சுனாமி & நிலநடுக்க கண்காணிப்பு (USGS நேரடித் தரவு)**\n"
+                    f"**சுனாமி அலை உருவாகும் இடம் & எச்சரிக்கை செய்தி (USGS நேரடித் தரவு)**\n"
                     f"கடந்த 7 நாட்களில் **{tsu['total_scanned']}** M4.5+ நிலநடுக்கங்களில் **{tsu['tsunami_count']}** சுனாமி-குறியிடப்பட்ட நிகழ்வுகள் கண்டறியப்பட்டன:\n"
                     + "\n".join(ev_lines)
-                    + "\n\nஅதிகாரப்பூர்வ எச்சரிக்கைகளுக்கு: **tsunami.incois.gov.in** (இந்தியா) மற்றும் **tsunami.gov** (NOAA)."
+                    + "\n\n_ஆழ்கடல் அலை வேக மதிப்பீடு (~700 km/h) மட்டுமே. அதிகாரப்பூர்வ எச்சரிக்கைகளுக்கு: **tsunami.incois.gov.in** (இந்தியா) மற்றும் **tsunami.gov** (NOAA)._"
                     if is_ta
-                    else f"**Global Tsunami & Seismic Watch (Live USGS M4.5+ Feed — Past 7 Days)**\n"
+                    else f"**Wave-Generation Origin & Coastal Alert Message (Live USGS M4.5+ Feed — Past 7 Days)**\n"
                     f"Scanned **{tsu['total_scanned']}** earthquakes worldwide; **{tsu['tsunami_count']}** carry an official USGS tsunami flag:\n"
                     + "\n".join(ev_lines)
-                    + "\n\n*How tsunamis work:* Most tsunamis are triggered by sudden vertical displacement from undersea earthquakes (not weather systems). "
-                    f"Always check official advisories: **NOAA Tsunami.gov** & **INCOIS India** (`tsunami.incois.gov.in`)."
+                    + "\n\n*Scientific note:* Earthquakes cannot be predicted before rupture, but between detection and coastal arrival there is a warning window. "
+                    "Times above use the shallow-water deep-ocean approximation (~700 km/h). Always rely on official bulletins from **NOAA Tsunami.gov**, **INCOIS India** (`tsunami.incois.gov.in`), and local authorities."
                 )
-                speak_text = f"In the past 7 days, USGS flagged {tsu['tsunami_count']} earthquakes for tsunami evaluation. The latest is magnitude {events[0]['magnitude']} near {events[0]['place']}."
+                top_near = (events[0].get("nearest_coastal_cities") or [{}])[0]
+                near_spoken = (
+                    f" Nearest coastal city is {top_near['name']}, {top_near['country']} at {top_near['distance_km']} kilometers."
+                    if top_near.get("name")
+                    else ""
+                )
+                speak_text = f"In the past 7 days, USGS flagged {tsu['tsunami_count']} earthquakes for tsunami evaluation. Latest wave origin is magnitude {events[0]['magnitude']} near {events[0]['place']}.{near_spoken}"
             else:
                 reply = (
                     f"**Global Tsunami & Seismic Watch (USGS Past 7 Days)**\n"

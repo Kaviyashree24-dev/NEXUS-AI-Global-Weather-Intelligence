@@ -438,14 +438,22 @@ def test_tsunami_feed_and_assistant(client: TestClient):
     assert any("tsunami.gov" in s["url"] for s in data["official_sources"])
     assert any("incois.gov.in" in s["url"] for s in data["official_sources"])
     assert "do NOT predict tsunamis" in data["disclaimer"]
+    if data["tsunami_events"]:
+        ev0 = data["tsunami_events"][0]
+        assert "alert_message" in ev0 and "Wave-generation notice" in ev0["alert_message"]
+        assert "nearest_coastal_cities" in ev0 and len(ev0["nearest_coastal_cities"]) >= 1
+        c0 = ev0["nearest_coastal_cities"][0]
+        assert "distance_km" in c0 and "eta_label" in c0 and "country" in c0
 
     sid = f"tsu_{uuid.uuid4().hex[:8]}"
-    a = client.post("/api/assistant/chat", json={"message": "tsunami", "session_id": sid})
+    a = client.post("/api/assistant/chat", json={"message": "where are waves generated near coast", "session_id": sid})
     assert a.status_code == 200
     body = a.json()
     assert body["intent"] == "tsunami"
     assert "USGS" in body["reply"]
     assert "incois.gov.in" in body["reply"].lower()
+    if data["tsunami_events"]:
+        assert "Nearest coasts:" in body["reply"]
     client.delete(f"/api/assistant/history?session_id={sid}")
 
 

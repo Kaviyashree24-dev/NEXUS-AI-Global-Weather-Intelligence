@@ -467,6 +467,17 @@
               <button type="button" class="btn btn-outline-cyan btn-sm" id="ewBannerViewBtn">View Alerts →</button>
             </div>
           </div>
+          <div class="wave-origin-notice hidden" id="waveOriginNotice" role="alert" aria-live="polite">
+            <div class="wo-left">
+              <div class="wo-title" id="woTitle">🌊 Wave-Generation Watch</div>
+              <div class="wo-msg" id="woMessage">Scanning live USGS tsunami-flagged epicenters…</div>
+              <div class="wo-chips" id="woChips"></div>
+            </div>
+            <div class="wo-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="woLocateBtn">🎯 Locate Origin</button>
+              <a class="btn btn-outline-cyan btn-sm" id="woOfficialLink" href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer">Official Alerts ↗</a>
+            </div>
+          </div>
           <div class="kpi-grid">
             <article class="kpi-card glass-card">
               <span class="kpi-label">Global Mean (20 Stations)</span>

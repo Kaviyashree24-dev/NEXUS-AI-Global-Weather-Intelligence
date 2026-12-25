@@ -149,12 +149,30 @@ const NexusMap = {
       const data = await NexusAPI.tsunamiFeed(false);
       this.tsunamiData = data;
       if (this.tsunamiEnabled) this.renderTsunami();
+      if (typeof window.renderWaveOriginNotice === "function") {
+        window.renderWaveOriginNotice(data);
+      }
     } catch (_) {}
+  },
+
+  focusTsunamiEvent(ev) {
+    if (!this.map || !ev) return;
+    if (!this.tsunamiEnabled) {
+      this.toggleTsunami();
+      const btn = document.getElementById("layerTsunamiBtn");
+      if (btn) btn.classList.add("active");
+    }
+    this.map.flyTo([ev.latitude, ev.longitude], 5, { duration: 1.0 });
+    const marker = this._tsunamiMarkers && this._tsunamiMarkers[ev.id];
+    if (marker) {
+      setTimeout(() => { try { marker.openPopup(); } catch (_) {} }, 1050);
+    }
   },
 
   renderTsunami() {
     if (!this.map || !this.tsunamiLayer) return;
     this.tsunamiLayer.clearLayers();
+    this._tsunamiMarkers = {};
     if (!this.tsunamiEnabled || !this.tsunamiData) return;
 
     const flagged = this.tsunamiData.tsunami_events || [];
@@ -187,14 +205,27 @@ const NexusMap = {
         iconSize: [0, 0],
         html: `<div class="nx-tsu-pin"><span>🌊</span><span>M${ev.magnitude}</span></div>`,
       });
+      const near = ev.nearest_coastal_cities || [];
+      const nearRows = near.slice(0, 4).map((c) => `
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:10.5px;padding:2px 0;border-bottom:1px solid #e2e8f0;">
+          <span><strong>${escapeHtml(c.name)}</strong>, ${escapeHtml(c.country)}</span>
+          <span style="font-family:JetBrains Mono,monospace;color:#0369a1;white-space:nowrap;">${Number(c.distance_km).toLocaleString()} km · ${escapeHtml(c.eta_label)}</span>
+        </div>`).join("");
+      const nearBlock = nearRows
+        ? `<div style="margin-top:6px;padding:6px 8px;background:#f1f5f9;border-radius:6px;">
+            <div style="font-size:10px;font-weight:700;color:#334155;text-transform:uppercase;margin-bottom:3px;">Nearest Coastal Cities (Deep-Water ETA ~700 km/h)</div>
+            ${nearRows}
+          </div>`
+        : "";
       const m = L.marker([ev.latitude, ev.longitude], { icon, zIndexOffset: 900 });
-      m.bindTooltip(`TSUNAMI FLAG · M${ev.magnitude}: ${ev.place}`, { direction: "top", offset: [0, -14] });
+      m.bindTooltip(`WAVE ORIGIN · M${ev.magnitude}: ${ev.place}`, { direction: "top", offset: [0, -14] });
       m.bindPopup(`
-        <div style="font-family:Inter,sans-serif;min-width:220px;color:#0f172a;">
-          <div style="font-weight:700;font-size:13px;color:#be123c;">🌊 USGS Tsunami-Flagged Event · M${ev.magnitude}</div>
+        <div style="font-family:Inter,sans-serif;min-width:260px;max-width:310px;color:#0f172a;">
+          <div style="font-weight:700;font-size:13px;color:#be123c;">🌊 Wave-Generation Origin · M${ev.magnitude}</div>
           <div style="font-size:12px;font-weight:600;margin:3px 0;">${escapeHtml(ev.place)}</div>
-          <div style="font-size:11px;font-family:JetBrains Mono,monospace;">Depth: ${ev.depth_km ?? "—"} km · ${(ev.time_utc || "").slice(0, 16).replace("T", " ")} UTC</div>
-          <div style="font-size:10.5px;color:#475569;margin-top:6px;">Check official advisories before acting:</div>
+          <div style="font-size:10.5px;font-family:JetBrains Mono,monospace;color:#334155;">${ev.latitude}°, ${ev.longitude}° · Depth ${ev.depth_km ?? "—"} km · ${(ev.time_utc || "").slice(0, 16).replace("T", " ")} UTC</div>
+          ${nearBlock}
+          <div style="font-size:10px;color:#475569;margin-top:6px;">Approx. open-ocean travel time only. Follow official coastal warnings:</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:11px;">
             <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:#0284c7;">USGS ↗</a>
             <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:#0284c7;">NOAA Tsunami.gov ↗</a>
@@ -203,6 +234,7 @@ const NexusMap = {
         </div>`);
       m.on("click", (e) => L.DomEvent.stopPropagation(e));
       m.addTo(this.tsunamiLayer);
+      if (ev.id) this._tsunamiMarkers[ev.id] = m;
     });
   },
 

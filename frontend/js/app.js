@@ -547,6 +547,42 @@ async function loadEarlyWarnings(force = false) {
   return ew;
 }
 
+window.renderWaveOriginNotice = function renderWaveOriginNotice(tsu) {
+  const wrap = document.getElementById("waveOriginNotice");
+  if (!wrap) return;
+  const events = (tsu && tsu.tsunami_events) || [];
+  if (!events.length) {
+    wrap.classList.add("hidden");
+    return;
+  }
+  // Prefer the strongest flagged event (or newest if equal)
+  const top = [...events].sort((a, b) => (b.magnitude || 0) - (a.magnitude || 0) || (b.time_utc || "").localeCompare(a.time_utc || ""))[0];
+  wrap.classList.remove("hidden");
+  const titleEl = document.getElementById("woTitle");
+  const msgEl = document.getElementById("woMessage");
+  const chipsEl = document.getElementById("woChips");
+  const locateBtn = document.getElementById("woLocateBtn");
+  const offLink = document.getElementById("woOfficialLink");
+
+  const extraCount = events.length > 1 ? ` · +${events.length - 1} more flagged (7d)` : "";
+  if (titleEl) titleEl.textContent = `🌊 Wave-Generation Origin Notice · M${top.magnitude} near ${top.place}${extraCount}`;
+  if (msgEl) msgEl.textContent = top.alert_message || `USGS flagged seismic origin at ${top.latitude}°, ${top.longitude}°. Check official coastal advisories.`;
+  if (chipsEl) {
+    const near = top.nearest_coastal_cities || [];
+    chipsEl.innerHTML = near.slice(0, 4).map((c) =>
+      `<span class="wo-chip">${escapeHtml(c.name)}, ${escapeHtml(c.country)} · ${Number(c.distance_km).toLocaleString()} km · ${escapeHtml(c.eta_label)}</span>`
+    ).join("");
+  }
+  if (locateBtn) {
+    locateBtn.onclick = () => {
+      const wasDash = state.activeView === "dashboard";
+      if (!wasDash) switchView("dashboard");
+      setTimeout(() => NexusMap.focusTsunamiEvent(top), wasDash ? 50 : 260);
+    };
+  }
+  if (offLink) offLink.href = top.usgs_url || "https://www.tsunami.gov/";
+};
+
 async function loadRisk() {
   const data = await NexusAPI.risk(state.activeCity);
   document.getElementById("riskOverallTitle").textContent = `${data.location_name}: ${data.overall_level} Analytical Risk`;
@@ -584,19 +620,35 @@ async function loadRisk() {
   if (tsuList) {
     try {
       const tsu = await NexusAPI.tsunamiFeed(false);
+      window.renderWaveOriginNotice(tsu);
       if (tsuBadge) tsuBadge.textContent = `${tsu.tsunami_count} Flagged (7d)`;
       if (tsuMeta) tsuMeta.textContent = `Scanned ${tsu.total_scanned} M4.5+ global earthquakes · ${tsu.disclaimer}`;
+      const evMap = {};
       const rows = (tsu.tsunami_events || []).map((ev) => {
+        evMap[ev.id] = ev;
         const km = distMap[ev.id];
         const distTxt = km != null ? ` · <strong>${Math.round(km).toLocaleString()} km from ${escapeHtml(data.location_name)}</strong>` : "";
+        const nearChips = (ev.nearest_coastal_cities || []).slice(0, 4).map((c) =>
+          `<span class="wo-chip">${escapeHtml(c.name)}, ${escapeHtml(c.country)} · ${Number(c.distance_km).toLocaleString()} km · ${escapeHtml(c.eta_label)}</span>`
+        ).join("");
         return `
         <article class="anomaly-card sev-High">
           <div class="anomaly-head"><span class="anomaly-date mono">${escapeHtml((ev.time_utc || "").slice(0, 16).replace("T", " "))} UTC</span><span class="badge badge-coral">🌊 Tsunami Flag · M${ev.magnitude}</span></div>
           <div class="anomaly-cat">${escapeHtml(ev.place)}</div>
-          <div class="anomaly-ref">Depth: ${ev.depth_km ?? "—"} km · Coords: ${ev.latitude}°, ${ev.longitude}°${distTxt} · <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">USGS Report ↗</a> · <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">NOAA ↗</a> · <a href="https://tsunami.incois.gov.in/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">INCOIS ↗</a></div>
+          <p class="anomaly-text" style="margin:4px 0 6px;">${escapeHtml(ev.alert_message || "")}</p>
+          ${nearChips ? `<div class="wo-chips" style="margin-bottom:8px;">${nearChips}</div>` : ""}
+          <div class="anomaly-ref">Depth: ${ev.depth_km ?? "—"} km · Coords: ${ev.latitude}°, ${ev.longitude}°${distTxt} · <button type="button" class="chip-btn" data-locate-tsu="${escapeHtml(ev.id)}" style="padding:2px 8px;font-size:10.5px;">🎯 Locate Origin</button> · <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">USGS ↗</a> · <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">NOAA ↗</a> · <a href="https://tsunami.incois.gov.in/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">INCOIS ↗</a></div>
         </article>`;
       }).join("");
       tsuList.innerHTML = rows || `<p class="muted">Zero tsunami-flagged earthquakes in the past 7 days (USGS M4.5+ feed).</p>`;
+      tsuList.querySelectorAll("[data-locate-tsu]").forEach((btn) => {
+        btn.onclick = () => {
+          const ev = evMap[btn.dataset.locateTsu];
+          if (!ev) return;
+          switchView("dashboard");
+          setTimeout(() => NexusMap.focusTsunamiEvent(ev), 280);
+        };
+      });
     } catch (_) {
       tsuList.innerHTML = `<p class="muted">USGS seismic/tsunami feed temporarily unavailable. Check <a href="https://www.tsunami.gov/" target="_blank" style="color:var(--cyan);">tsunami.gov</a> or <a href="https://tsunami.incois.gov.in/" target="_blank" style="color:var(--cyan);">INCOIS</a>.</p>`;
     }

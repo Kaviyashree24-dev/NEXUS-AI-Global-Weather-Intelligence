@@ -768,4 +768,59 @@ html, body {
   gap: 12px;
 }
 
+/* Wave-Generation Origin In-App Notice */
+.wave-origin-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(56, 217, 232, 0.5);
+  border-left: 4px solid #ff5a5f;
+  background: linear-gradient(95deg, rgba(24, 15, 29, 0.96), rgba(9, 24, 44, 0.94));
+}
+.wo-left {
+  flex: 1;
+  min-width: 240px;
+}
+.wo-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #ffe4e6;
+}
+.wo-msg {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 3px;
+  line-height: 1.45;
+}
+.wo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.wo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(56, 217, 232, 0.12);
+  border: 1px solid rgba(56, 217, 232, 0.35);
+  color: #e0f2fe;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+}
+.wo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+
 

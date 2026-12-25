@@ -9,6 +9,7 @@ Integrates three Open-Meteo endpoints:
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
@@ -775,6 +776,136 @@ async def fetch_global_snapshot(force_refresh: bool = False) -> list[dict[str, A
 
 
 USGS_TSUNAMI_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson"
+DEEP_OCEAN_TSUNAMI_KMH = 700.0  # Shallow-water approximation c = sqrt(g*h) at ~4 km ocean depth
+
+COASTAL_REFERENCE_CITIES: list[dict[str, Any]] = [
+    # Japan / NW Pacific
+    {"name": "Nemuro", "country": "Japan", "latitude": 43.33, "longitude": 145.58},
+    {"name": "Kushiro", "country": "Japan", "latitude": 42.98, "longitude": 144.38},
+    {"name": "Sapporo", "country": "Japan", "latitude": 43.06, "longitude": 141.35},
+    {"name": "Sendai", "country": "Japan", "latitude": 38.27, "longitude": 140.87},
+    {"name": "Tokyo", "country": "Japan", "latitude": 35.68, "longitude": 139.65},
+    {"name": "Osaka", "country": "Japan", "latitude": 34.69, "longitude": 135.50},
+    {"name": "Naha (Okinawa)", "country": "Japan", "latitude": 26.21, "longitude": 127.68},
+    # Russia / Aleutians / Alaska
+    {"name": "Petropavlovsk-Kamchatsky", "country": "Russia", "latitude": 53.04, "longitude": 158.65},
+    {"name": "Yuzhno-Sakhalinsk", "country": "Russia", "latitude": 46.96, "longitude": 142.74},
+    {"name": "Adak", "country": "United States", "latitude": 51.88, "longitude": -176.66},
+    {"name": "Unalaska (Dutch Harbor)", "country": "United States", "latitude": 53.87, "longitude": -166.54},
+    {"name": "Kodiak", "country": "United States", "latitude": 57.79, "longitude": -152.41},
+    {"name": "Anchorage", "country": "United States", "latitude": 61.22, "longitude": -149.90},
+    # Central & East Pacific
+    {"name": "Honolulu", "country": "United States", "latitude": 21.31, "longitude": -157.86},
+    {"name": "Seattle", "country": "United States", "latitude": 47.61, "longitude": -122.33},
+    {"name": "San Francisco", "country": "United States", "latitude": 37.77, "longitude": -122.42},
+    {"name": "Los Angeles", "country": "United States", "latitude": 34.05, "longitude": -118.24},
+    {"name": "Acapulco", "country": "Mexico", "latitude": 16.85, "longitude": -99.82},
+    {"name": "Lima (Callao)", "country": "Peru", "latitude": -12.05, "longitude": -77.12},
+    {"name": "Valparaíso", "country": "Chile", "latitude": -33.05, "longitude": -71.62},
+    # SE Asia / Oceania
+    {"name": "Taipei", "country": "Taiwan", "latitude": 25.03, "longitude": 121.57},
+    {"name": "Manila", "country": "Philippines", "latitude": 14.60, "longitude": 120.98},
+    {"name": "Davao", "country": "Philippines", "latitude": 7.19, "longitude": 125.46},
+    {"name": "Jakarta", "country": "Indonesia", "latitude": -6.21, "longitude": 106.85},
+    {"name": "Padang", "country": "Indonesia", "latitude": -0.95, "longitude": 100.42},
+    {"name": "Banda Aceh", "country": "Indonesia", "latitude": 5.55, "longitude": 95.32},
+    {"name": "Singapore", "country": "Singapore", "latitude": 1.35, "longitude": 103.82},
+    {"name": "Port Moresby", "country": "Papua New Guinea", "latitude": -9.44, "longitude": 147.18},
+    {"name": "Suva", "country": "Fiji", "latitude": -18.14, "longitude": 178.44},
+    {"name": "Sydney", "country": "Australia", "latitude": -33.87, "longitude": 151.21},
+    {"name": "Auckland", "country": "New Zealand", "latitude": -36.85, "longitude": 174.76},
+    # Indian Ocean / South Asia
+    {"name": "Chennai", "country": "India", "latitude": 13.08, "longitude": 80.27},
+    {"name": "Nagapattinam", "country": "India", "latitude": 10.77, "longitude": 79.84},
+    {"name": "Thoothukudi", "country": "India", "latitude": 8.76, "longitude": 78.13},
+    {"name": "Kanniyakumari", "country": "India", "latitude": 8.09, "longitude": 77.54},
+    {"name": "Kochi", "country": "India", "latitude": 9.93, "longitude": 76.27},
+    {"name": "Visakhapatnam", "country": "India", "latitude": 17.69, "longitude": 83.22},
+    {"name": "Port Blair", "country": "India", "latitude": 11.62, "longitude": 92.73},
+    {"name": "Colombo", "country": "Sri Lanka", "latitude": 6.93, "longitude": 79.86},
+    {"name": "Malé", "country": "Maldives", "latitude": 4.18, "longitude": 73.51},
+    {"name": "Mumbai", "country": "India", "latitude": 19.08, "longitude": 72.88},
+    {"name": "Muscat", "country": "Oman", "latitude": 23.59, "longitude": 58.38},
+    # Atlantic / Mediterranean
+    {"name": "Cape Town", "country": "South Africa", "latitude": -33.92, "longitude": 18.42},
+    {"name": "Lisbon", "country": "Portugal", "latitude": 38.72, "longitude": -9.14},
+    {"name": "Reykjavik", "country": "Iceland", "latitude": 64.15, "longitude": -21.94},
+    {"name": "New York", "country": "United States", "latitude": 40.71, "longitude": -74.01},
+    {"name": "São Paulo (Santos)", "country": "Brazil", "latitude": -23.96, "longitude": -46.33},
+    {"name": "Athens", "country": "Greece", "latitude": 37.98, "longitude": 23.73},
+]
+
+
+def _haversine_km_wc(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return round(2.0 * r * math.asin(min(1.0, math.sqrt(a))), 0)
+
+
+def _format_eta_minutes(minutes: int) -> str:
+    if minutes < 60:
+        return f"~{max(1, minutes)} min"
+    hrs, rem = divmod(minutes, 60)
+    return f"~{hrs}h {rem:02d}m" if rem else f"~{hrs}h"
+
+
+def _attach_wave_origin_targets(entry: dict[str, Any], now_utc: Optional[datetime] = None) -> dict[str, Any]:
+    """Identify nearest coastal countries/cities and estimated deep-water wave ETA from an epicenter."""
+    now_dt = now_utc or datetime.now(timezone.utc)
+    lat, lon = float(entry["latitude"]), float(entry["longitude"])
+    ev_dt: Optional[datetime] = None
+    try:
+        if entry.get("time_utc"):
+            ev_dt = datetime.fromisoformat(entry["time_utc"].replace("Z", "+00:00"))
+    except Exception:
+        ev_dt = None
+
+    ranked = []
+    for c in COASTAL_REFERENCE_CITIES:
+        dist_km = _haversine_km_wc(lat, lon, c["latitude"], c["longitude"])
+        if dist_km > 5500.0:
+            continue
+        eta_min = max(1, int(round((dist_km / DEEP_OCEAN_TSUNAMI_KMH) * 60.0)))
+        status = "unknown"
+        remaining_min: Optional[int] = None
+        if ev_dt is not None:
+            arrival_dt = ev_dt + timedelta(minutes=eta_min)
+            remaining_min = int(round((arrival_dt - now_dt).total_seconds() / 60.0))
+            status = "eta_upcoming" if remaining_min > 0 else "eta_passed"
+        ranked.append(
+            {
+                "name": c["name"],
+                "country": c["country"],
+                "latitude": c["latitude"],
+                "longitude": c["longitude"],
+                "distance_km": int(dist_km),
+                "eta_minutes": eta_min,
+                "eta_label": _format_eta_minutes(eta_min),
+                "remaining_minutes": remaining_min,
+                "time_status": status,
+            }
+        )
+    ranked.sort(key=lambda x: x["distance_km"])
+    nearest = ranked[:5]
+    entry["nearest_coastal_cities"] = nearest
+    entry["wave_speed_note"] = "Shallow-water deep-ocean approximation (~700 km/h). Actual wave impact & arrival depend on fault geometry and bathymetry."
+
+    if nearest:
+        top_txt = ", ".join(f"{c['name']}, {c['country']} ({c['distance_km']:,} km · {c['eta_label']})" for c in nearest[:3])
+        entry["alert_message"] = (
+            f"Wave-generation notice: USGS M{entry.get('magnitude')} detected near {entry.get('place')} "
+            f"({lat:.2f}°, {lon:.2f}°). Nearest coastal cities: {top_txt}. "
+            f"Verify official coastal bulletins via NOAA, INCOIS, or local authorities."
+        )
+    else:
+        entry["alert_message"] = (
+            f"Wave-generation notice: USGS M{entry.get('magnitude')} detected near {entry.get('place')} "
+            f"({lat:.2f}°, {lon:.2f}°). Verify official coastal bulletins via NOAA, INCOIS, or local authorities."
+        )
+    return entry
 
 
 async def fetch_tsunami_seismic_feed(force_refresh: bool = False) -> dict[str, Any]:
@@ -782,7 +913,11 @@ async def fetch_tsunami_seismic_feed(force_refresh: bool = False) -> dict[str, A
     cache_key = "__usgs_tsunami__"
     if not force_refresh:
         cached = db.get_cached_live(cache_key, max_age_seconds=600)
-        if cached and "tsunami_events" in cached:
+        if (
+            cached
+            and "tsunami_events" in cached
+            and all("alert_message" in e and "nearest_coastal_cities" in e for e in cached["tsunami_events"])
+        ):
             cached["cached"] = True
             return cached
 
@@ -798,17 +933,19 @@ async def fetch_tsunami_seismic_feed(force_refresh: bool = False) -> dict[str, A
         except Exception as exc:
             last_exc = exc
             if attempt == 0:
-                import asyncio as _asyncio
-                await _asyncio.sleep(0.6)
+                await asyncio.sleep(0.6)
 
     if raw is None:
         stale = db.get_cached_live(cache_key, max_age_seconds=7 * 86400)
         if stale and "tsunami_events" in stale:
+            now_dt = datetime.now(timezone.utc)
+            stale["tsunami_events"] = [_attach_wave_origin_targets(dict(e), now_dt) for e in stale["tsunami_events"]]
             stale["cached"] = True
             stale["stale"] = True
             return stale
         raise last_exc or RuntimeError("Unable to reach USGS seismic/tsunami feed.")
 
+    now_dt = datetime.now(timezone.utc)
     tsunami_events: list[dict[str, Any]] = []
     major_quakes: list[dict[str, Any]] = []
     for feat in raw.get("features", []):
@@ -839,7 +976,7 @@ async def fetch_tsunami_seismic_feed(force_refresh: bool = False) -> dict[str, A
             "usgs_url": props.get("url", "https://earthquake.usgs.gov/"),
         }
         if entry["tsunami_flag"]:
-            tsunami_events.append(entry)
+            tsunami_events.append(_attach_wave_origin_targets(entry, now_dt))
         elif (entry["magnitude"] or 0) >= 5.8:
             major_quakes.append(entry)
 
@@ -848,7 +985,7 @@ async def fetch_tsunami_seismic_feed(force_refresh: bool = False) -> dict[str, A
 
     payload = {
         "source": "USGS Real-Time Earthquakes GeoJSON (M4.5+ Past 7 Days)",
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "fetched_at": now_dt.isoformat(),
         "cached": False,
         "total_scanned": len(raw.get("features", [])),
         "tsunami_count": len(tsunami_events),
