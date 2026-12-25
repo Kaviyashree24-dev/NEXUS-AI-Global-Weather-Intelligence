@@ -279,7 +279,7 @@ def list_recent_live_snapshots(limit: int = 6) -> list[dict[str, Any]]:
         conn = _connect()
         try:
             rows = conn.execute(
-                "SELECT location_key, payload_json, fetched_at FROM live_cache ORDER BY fetched_at DESC LIMIT ?",
+                "SELECT location_key, payload_json, fetched_at FROM live_cache WHERE location_key != '__global_snapshot__' ORDER BY fetched_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         finally:

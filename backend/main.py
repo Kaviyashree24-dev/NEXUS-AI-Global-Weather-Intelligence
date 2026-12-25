@@ -298,9 +298,9 @@ async def search_cities(q: str = Query(..., min_length=1)) -> dict[str, Any]:
 
 
 @app.get("/api/weather/global")
-async def global_weather_snapshot() -> dict[str, Any]:
+async def global_weather_snapshot(refresh: bool = Query(False)) -> dict[str, Any]:
     try:
-        cities = await weather_client.fetch_global_snapshot()
+        cities = await weather_client.fetch_global_snapshot(force_refresh=refresh)
         temps = [c["temperature"] for c in cities if c["temperature"] is not None]
         hottest = max((c for c in cities if c["temperature"] is not None), key=lambda x: x["temperature"], default=None)
         coldest = min((c for c in cities if c["temperature"] is not None), key=lambda x: x["temperature"], default=None)

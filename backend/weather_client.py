@@ -631,8 +631,20 @@ async def fetch_live_weather(
     return payload
 
 
-async def fetch_global_snapshot() -> list[dict[str, Any]]:
-    """Fetch current weather conditions for all curated global cities in one batched request."""
+async def fetch_global_snapshot(force_refresh: bool = False) -> list[dict[str, Any]]:
+    """Fetch current weather conditions for all curated global cities with SQLite cache, retry & stale fallback."""
+    cache_key = "__global_snapshot__"
+    try:
+        settings = db.get_system_settings()
+        ttl = int(settings.get("live_cache_ttl_seconds") or config.LIVE_CACHE_TTL_SECONDS)
+    except Exception:
+        ttl = config.LIVE_CACHE_TTL_SECONDS
+
+    if not force_refresh:
+        cached = db.get_cached_live(cache_key, max_age_seconds=ttl)
+        if cached and cached.get("cities"):
+            return cached["cities"]
+
     lats = ",".join(str(c["latitude"]) for c in CURATED_CITIES)
     lons = ",".join(str(c["longitude"]) for c in CURATED_CITIES)
     params = {
@@ -644,10 +656,27 @@ async def fetch_global_snapshot() -> list[dict[str, Any]]:
         "forecast_days": 1,
     }
 
-    async with httpx.AsyncClient(timeout=18.0) as client:
-        resp = await client.get(FORECAST_URL, params=params)
-        resp.raise_for_status()
-        data = resp.json()
+    last_exc: Optional[Exception] = None
+    data = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=28.0) as client:
+                resp = await client.get(FORECAST_URL, params=params)
+                resp.raise_for_status()
+                data = resp.json()
+                break
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                import asyncio as _asyncio
+                await _asyncio.sleep(0.8)
+
+    if data is None:
+        # Honest fallback to last saved real Open-Meteo snapshot (up to 7 days old) rather than blanking the map
+        stale = db.get_cached_live(cache_key, max_age_seconds=7 * 86400)
+        if stale and stale.get("cities"):
+            return stale["cities"]
+        raise last_exc or RuntimeError("Unable to reach Open-Meteo global snapshot API.")
 
     items = data if isinstance(data, list) else [data]
     results = []
@@ -661,6 +690,7 @@ async def fetch_global_snapshot() -> list[dict[str, Any]]:
                 "country": city["country"],
                 "admin1": city["admin1"],
                 "continent": city.get("continent", "Global"),
+                "also_known_as": city.get("also_known_as"),
                 "latitude": city["latitude"],
                 "longitude": city["longitude"],
                 "timezone": raw.get("timezone", city["timezone"]),
@@ -678,6 +708,10 @@ async def fetch_global_snapshot() -> list[dict[str, Any]]:
                 "icon": icon,
             }
         )
+    try:
+        db.set_cached_live(cache_key, {"cities": results, "fetched_at": datetime.now(timezone.utc).isoformat()})
+    except Exception:
+        pass
     return results
 
 
