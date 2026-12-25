@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import analytics, assistant, auth, config, database as db, ml_engine, weather_client
+from . import analytics, assistant, auth, config, database as db, ml_engine, translator, weather_client
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -580,6 +580,11 @@ async def assistant_history(session_id: str = Query("default")) -> dict[str, Any
 async def clear_assistant(session_id: str = Query("default")) -> dict[str, Any]:
     db.clear_assistant_history(session_id)
     return {"cleared": True}
+
+
+@app.get("/api/assistant/languages")
+async def assistant_languages() -> dict[str, Any]:
+    return {"languages": translator.list_languages_payload(), "count": len(translator.SUPPORTED_LANGUAGES) - 1}
 
 
 # -------------------- Administrator Dashboard (Protected: Admin Only) --------------------

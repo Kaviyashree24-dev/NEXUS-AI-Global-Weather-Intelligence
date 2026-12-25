@@ -28,7 +28,7 @@ function toast(msg, kind = "info") {
 const VIEW_META = {
   dashboard: { title: "Global Weather Dashboard", subtitle: "Predict the Weather. Understand the Climate. Prepare for Tomorrow." },
   forecast: { title: "AI Prediction Centre", subtitle: "Chronological 70/15/15 ML forecasting benchmarked against NWP reference." },
-  assistant: { title: "NEXUS AI Voice & Chat Assistant", subtitle: "Context-aware weather intelligence with English & Tamil speech support." },
+  assistant: { title: "NEXUS AI Voice & Chat Assistant", subtitle: "Context-aware weather intelligence — Auto-Detect + 27 Indian & world languages." },
   analytics: { title: "Climate Analytics", subtitle: "Historical ERA5 trends, custom date ranges, climatology, and NASA POWER solar reference." },
   anomalies: { title: "Climate Anomaly Detection", subtitle: "Statistical Z-score and Isolation Forest outlier detection." },
   risk: { title: "Extreme Weather Risk Analysis", subtitle: "Documented analytical risk indicators alongside official meteorological alerts." },

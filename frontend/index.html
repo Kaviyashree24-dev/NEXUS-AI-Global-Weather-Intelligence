@@ -740,12 +740,44 @@
               <div class="chat-header">
                 <div>
                   <h2 class="panel-title">NEXUS AI Voice &amp; Chat Assistant</h2>
-                  <p class="panel-desc" id="voiceStatusLabel">Grounded backend tool router · English &amp; Tamil supported</p>
+                  <p class="panel-desc" id="voiceStatusLabel">Grounded backend tool router · Auto-Detect + 27 Indian &amp; world languages</p>
                 </div>
                 <div class="inline-actions">
                   <select id="assistantLang" class="select-input select-sm" aria-label="Voice language">
-                    <option value="en-US">English (en-US)</option>
-                    <option value="ta-IN">தமிழ் (ta-IN)</option>
+                    <optgroup label="Smart">
+                      <option value="auto" selected>Auto-Detect Language</option>
+                    </optgroup>
+                    <optgroup label="Indian Languages">
+                      <option value="en-US">English (en-US)</option>
+                      <option value="ta-IN">தமிழ் — Tamil</option>
+                      <option value="hi-IN">हिन्दी — Hindi</option>
+                      <option value="te-IN">తెలుగు — Telugu</option>
+                      <option value="ml-IN">മലയാളം — Malayalam</option>
+                      <option value="kn-IN">ಕನ್ನಡ — Kannada</option>
+                      <option value="bn-IN">বাংলা — Bengali</option>
+                      <option value="mr-IN">मराठी — Marathi</option>
+                      <option value="gu-IN">ગુજરાતી — Gujarati</option>
+                      <option value="pa-IN">ਪੰਜਾਬੀ — Punjabi</option>
+                      <option value="ur-PK">اردو — Urdu</option>
+                    </optgroup>
+                    <optgroup label="World Languages">
+                      <option value="es-ES">Español — Spanish</option>
+                      <option value="fr-FR">Français — French</option>
+                      <option value="de-DE">Deutsch — German</option>
+                      <option value="pt-BR">Português — Portuguese</option>
+                      <option value="it-IT">Italiano — Italian</option>
+                      <option value="nl-NL">Nederlands — Dutch</option>
+                      <option value="ru-RU">Русский — Russian</option>
+                      <option value="ar-SA">العربية — Arabic</option>
+                      <option value="ja-JP">日本語 — Japanese</option>
+                      <option value="ko-KR">한국어 — Korean</option>
+                      <option value="zh-CN">中文 — Chinese</option>
+                      <option value="id-ID">Bahasa Indonesia</option>
+                      <option value="tr-TR">Türkçe — Turkish</option>
+                      <option value="th-TH">ไทย — Thai</option>
+                      <option value="vi-VN">Tiếng Việt</option>
+                      <option value="sw-KE">Kiswahili</option>
+                    </optgroup>
                   </select>
                   <button class="chip-btn active" id="ttsToggleBtn" title="Toggle spoken responses">🔊 Voice On</button>
                   <button class="chip-btn" id="clearChatBtn">Clear</button>
@@ -778,9 +810,13 @@
                   </button>
                 </div>
                 <div class="voice-orb-state" id="voiceOrbState">Ready to listen…</div>
-                <div class="lang-pills">
-                  <button type="button" class="chip-btn active" data-lang-pill="en-US" id="langPillEn">English</button>
+                <div class="lang-pills" style="flex-wrap:wrap;justify-content:center;">
+                  <button type="button" class="chip-btn active" data-lang-pill="auto" id="langPillAuto">Auto</button>
+                  <button type="button" class="chip-btn" data-lang-pill="en-US" id="langPillEn">English</button>
                   <button type="button" class="chip-btn" data-lang-pill="ta-IN" id="langPillTa">தமிழ்</button>
+                  <button type="button" class="chip-btn" data-lang-pill="hi-IN" id="langPillHi">हिन्दी</button>
+                  <button type="button" class="chip-btn" data-lang-pill="es-ES" id="langPillEs">Español</button>
+                  <button type="button" class="chip-btn" data-lang-pill="ja-JP" id="langPillJa">日本語</button>
                 </div>
               </div>
               <div class="asst-context-box">

@@ -564,3 +564,33 @@ def test_early_warnings_precursors_and_tsunami_proximity(client: TestClient):
     assert "Pre-Danger Early Warnings" in ab["reply"]
     client.delete(f"/api/assistant/history?session_id={sid}")
 
+
+def test_multilingual_assistant_languages(client: TestClient):
+    lr = client.get("/api/assistant/languages")
+    assert lr.status_code == 200
+    langs = lr.json()["languages"]
+    codes = {x["code"] for x in langs}
+    for req in ("auto", "en", "ta", "hi", "te", "ml", "kn", "bn", "es", "fr", "de", "ar", "ja", "ko", "zh", "ru"):
+        assert req in codes
+    assert lr.json()["count"] >= 25
+
+    sid = f"mlang_{uuid.uuid4().hex[:8]}"
+    cases = [
+        ("लंदन का मौसम", "hi-IN", "वर्तमान मौसम", "London"),
+        ("東京の天気", "ja-JP", "現在の天気", "Tokyo"),
+        ("hola, clima en Tokio", "es-ES", "Clima actual", "Tokyo"),
+        ("الطقس في دبي", "ar-SA", "الطقس الحالي", "Dubai"),
+        ("నమస్కారం", "te-IN", "నమస్కారం", None),
+        ("കൊച്ചി കാലാവസ്ഥ", "ml-IN", "കാലാവസ്ഥ", "Kochi"),
+    ]
+    for msg, exp_bcp47, exp_phrase, exp_city in cases:
+        r = client.post("/api/assistant/chat", json={"message": msg, "session_id": sid, "language": "auto"})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["reply_language"] == exp_bcp47, f"{msg} -> {body['reply_language']}"
+        assert exp_phrase in body["reply"], f"{msg} -> {body['reply']}"
+        if exp_city:
+            assert exp_city.lower() in body["context"]["city_name"].lower()
+    client.delete(f"/api/assistant/history?session_id={sid}")
+
+

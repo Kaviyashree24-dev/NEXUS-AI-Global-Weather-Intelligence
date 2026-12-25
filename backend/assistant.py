@@ -20,10 +20,10 @@ from typing import Any, Optional
 
 import httpx
 
-from . import analytics, config, database as db, ml_engine, weather_client
+from . import analytics, config, database as db, ml_engine, translator, weather_client
 
-# Single source of truth for city/regional aliases (English, alternate spellings, Tamil script)
-CITY_ALIASES: dict[str, str] = weather_client.LOCATION_ALIASES
+# Single source of truth for city/regional aliases (English, alternate spellings, Indian & world scripts)
+CITY_ALIASES: dict[str, str] = {**weather_client.LOCATION_ALIASES, **translator.MULTILINGUAL_CITY_ALIASES}
 
 _INTENT_LABELS: dict[str, str] = {
     "current_weather": "Live Weather",
@@ -187,8 +187,8 @@ def _match_knowledge_base(text: str) -> Optional[tuple[str, str]]:
     return None
 
 
-async def _call_optional_llm(question: str, history: list[dict[str, Any]], is_ta: bool) -> Optional[tuple[str, str]]:
-    """Use configured GEMINI_API_KEY or OPENAI_API_KEY for open-domain & recap questions."""
+async def _call_optional_llm(question: str, history: list[dict[str, Any]], is_ta: bool, target_iso: str = "en") -> Optional[tuple[str, str]]:
+    """Use configured GEMINI_API_KEY or OPENAI_API_KEY for open-domain & multilingual questions."""
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
     recent_turns = [
@@ -196,7 +196,12 @@ async def _call_optional_llm(question: str, history: list[dict[str, Any]], is_ta
         for m in history[-10:]
     ]
     ctx_block = "\n".join(recent_turns) if recent_turns else "(No prior turns)"
-    lang_note = "Reply in Tamil if the user wrote in Tamil, otherwise English." if not is_ta else "Reply concisely in Tamil (தமிழ்)."
+    eff_iso = "ta" if is_ta else (target_iso or "en")
+    target_info = translator.get_lang_info(eff_iso)
+    if eff_iso == "en":
+        lang_note = "Reply in the same language the user wrote in (default English)."
+    else:
+        lang_note = f"Reply concisely and naturally in {target_info['name']} ({target_info['native']})."
     sys_prompt = (
         "You are NEXUS AI Assistant inside a global weather & climate intelligence platform. "
         "Answer the user's question accurately, concisely, and helpfully — even if it is outside weather. "
@@ -309,7 +314,7 @@ def _detect_intent(text: str) -> str:
         "tsunami", "tidal wave", "wave origin", "generating wave", "generate wave",
         "where are waves", "waves near", "before attack", "coast at risk",
         "சுனாமி", "அலை உருவாக", "அலை",
-    )):
+    )) or any(k in low for k in translator.MULTILINGUAL_TSUNAMI_WORDS):
         return "tsunami"
     if any(k in low for k in ("recent data", "recent update", "recent weather", "recent search", "recent prediction", "recent activity", "latest data", "latest update", "what did i search", "show recent", "சமீபத்திய")):
         return "recent_data"
@@ -327,7 +332,7 @@ def _detect_intent(text: str) -> str:
         "risk", "heatwave", "flood", "drought", "extreme", "danger", "alert",
         "warning", "early warning", "before danger", "is it safe", "upcoming storm",
         "ஆபத்து", "எச்சரிக்கை", "முன்னெச்சரிக்கை",
-    )):
+    )) or any(k in low for k in translator.MULTILINGUAL_RISK_WORDS):
         return "risk"
     if any(k in low for k in ("rain", "precip", "shower", "மழை")) and any(k in low for k in ("predict", "forecast", "will it", "next", "tomorrow", "week", "முன்னறிவிப்பு", "கணிப்பு")):
         return "rain_forecast"
@@ -335,9 +340,12 @@ def _detect_intent(text: str) -> str:
         return "temp_forecast"
     if any(k in low for k in ("climate", "historical", "history", "trend", "annual", "monthly", "season", "காலநிலை", "வரலாறு")):
         return "climate"
-    if any(k in low for k in ("hello", "hi ", "hey", "help", "who are you", "வணக்கம்")) and len(low.split()) <= 5:
+    if (
+        any(k in low for k in ("hello", "hi ", "hey", "help", "who are you", "வணக்கம்"))
+        or any(k in low for k in translator.MULTILINGUAL_GREETING_WORDS)
+    ) and len(low.split()) <= 5 and not any(k in low for k in translator.MULTILINGUAL_WEATHER_WORDS):
         return "greeting"
-    if _is_weather_lookup(text):
+    if _is_weather_lookup(text) or any(k in low for k in translator.MULTILINGUAL_WEATHER_WORDS):
         return "current_weather"
     return "general_qa"
 
@@ -413,7 +421,12 @@ async def handle_chat(
     if not text:
         raise ValueError("Please enter a weather or climate question.")
 
-    is_ta = language.startswith("ta") or any("\u0b80" <= ch <= "\u0bff" for ch in text)
+    lang_iso = translator.detect_language(text, language)
+    lang_info = translator.get_lang_info(lang_iso)
+    pack = translator.get_native_pack(lang_iso)
+    is_ta = lang_iso == "ta"
+    already_localized = lang_iso in ("en", "ta")
+    translation_mode = "native"
     intent = _detect_intent(text)
     force_refresh = _wants_refresh(text)
     prior_history = db.get_assistant_history(session_id, limit=40)
@@ -460,12 +473,13 @@ async def handle_chat(
 
     try:
         if intent == "greeting":
-            reply = (
+            reply = f"**NEXUS AI Assistant ({lang_info['native']})**\n{pack['greeting']}" if lang_iso not in ("en", "ta") else (
                 "வணக்கம்! நான் **NEXUS AI Assistant**. நேரடி வானிலை, 7-நாள் ML முன்னறிவிப்பு, மழை கணிப்பு, சமீபத்திய தரவு, உரையாடல் சுருக்கம், மற்றும் பொதுக் கேள்விகளுக்கு என்னிடம் கேட்கலாம்."
                 if is_ta
-                else "Hello! I am **NEXUS AI Assistant**. I query live Open-Meteo weather data, trained ML forecasting models, historical climate analytics, anomaly detection, multi-city comparisons, recent SQLite records, **conversation recaps**, and **general/science questions**. Ask using alternate names like **Ooty / Udhagamandalam**, **Thoothukudi / Tuticorin**, or **Bengaluru / Bangalore**."
+                else "Hello! I am **NEXUS AI Assistant**. I query live Open-Meteo weather data, trained ML forecasting models, historical climate analytics, anomaly detection, multi-city comparisons, recent SQLite records, **conversation recaps**, and **general/science questions** — and I respond in **27+ Indian and world languages** (Auto-Detect enabled!)."
             )
-            speak_text = reply.replace("**", "")
+            already_localized = True
+            speak_text = pack["greeting"] if lang_iso != "en" else reply.replace("**", "")
             suggestions = [
                 "Weather in Ooty (Udhagamandalam)",
                 "Summarize our conversation",
@@ -543,11 +557,14 @@ async def handle_chat(
                     f"Provide a concise natural summary explaining these user questions and outcomes: {text}",
                     prior_history,
                     is_ta,
+                    target_iso=lang_iso,
                 )
                 if llm_out:
                     reply = llm_out[0] + "\n\n" + "\n".join(bullet_lines[-5:])
                     data_source = llm_out[1]
                     used_llm_flag = True
+                    already_localized = True
+                    translation_mode = "llm"
 
             if not used_llm_flag:
                 data_source = "SQLite Session Conversation Log"
@@ -560,11 +577,13 @@ async def handle_chat(
 
         elif intent == "general_qa":
             # 1. Try external LLM if configured via GEMINI_API_KEY / OPENAI_API_KEY
-            llm_out = await _call_optional_llm(text, prior_history, is_ta)
+            llm_out = await _call_optional_llm(text, prior_history, is_ta, target_iso=lang_iso)
             if llm_out:
                 reply, data_source = llm_out
                 speak_text = reply.replace("**", "")[:260]
                 used_llm_flag = True
+                already_localized = True
+                translation_mode = "llm"
                 cards = [{"label": "Mode", "value": "LLM Q&A", "meta": "Context-aware"}]
                 limitations = "Generated using configured external LLM with your recent NEXUS conversation context."
             else:
@@ -1010,23 +1029,23 @@ async def handle_chat(
             fetched_at = live.get("fetched_at") or ""
             obs_time = cur.get("time", "").replace("T", " ") if cur.get("time") else "Latest"
             reply = (
-                f"**{city_label} தற்போதைய வானிலை** ({freshness_label})\n"
-                f"• வெப்பநிலை: **{cur['temperature']}°C** (உணர்வு: {cur['apparent_temperature']}°C) — {cur['condition']}\n"
-                f"• அதிக / குறைந்தபட்சம்: {cur.get('temp_max', '—')}°C / {cur.get('temp_min', '—')}°C\n"
-                f"• ஈரப்பதம்: **{cur['humidity']}%** · காற்று: **{cur['wind_speed']} km/h** · மழை: **{cur['precipitation']} mm**\n"
-                f"• பதிவு நேரம்: {obs_time}"
-                if is_ta
-                else f"**Current Weather in {city_label}** ({freshness_label})\n"
-                f"• **Temperature:** {cur['temperature']}°C (feels like {cur['apparent_temperature']}°C) — **{cur['condition']}**\n"
-                f"• **High / Low Today:** {cur.get('temp_max', '—')}°C / {cur.get('temp_min', '—')}°C\n"
-                f"• **Humidity:** {cur['humidity']}% · **Wind:** {cur['wind_speed']} km/h · **Pressure:** {cur['pressure']} hPa · **Rain:** {cur['precipitation']} mm\n"
-                f"• **Observed at:** {obs_time} ({live.get('timezone', 'local')})"
+                f"**{pack['weather_title'].format(city=city_label)}** ({freshness_label})\n"
+                f"• **{pack['temp']}:** {cur['temperature']}°C ({pack['feels']}: {cur['apparent_temperature']}°C) — **{cur['condition']}**\n"
+                f"• **{pack['hl']}:** {cur.get('temp_max', '—')}°C / {cur.get('temp_min', '—')}°C\n"
+                f"• **{pack['hum']}:** {cur['humidity']}% · **{pack['wind']}:** {cur['wind_speed']} km/h · **{pack['press']}:** {cur['pressure']} hPa · **{pack['rain']}:** {cur['precipitation']} mm\n"
+                f"• **{pack['obs']}:** {obs_time} ({live.get('timezone', 'local')})"
             )
-            speak_text = f"In {city_label}, it is currently {cur['temperature']} degrees Celsius with {cur['condition']}, humidity {cur['humidity']} percent, and wind {cur['wind_speed']} kilometers per hour."
+            speak_text = (
+                f"{pack['weather_title'].format(city=city_label)}: "
+                f"{pack['temp']} {cur['temperature']}°C, {pack['hum']} {cur['humidity']}%, {pack['wind']} {cur['wind_speed']} km/h."
+            )
+            if lang_iso in translator._NATIVE_PACKS:
+                already_localized = True
+                translation_mode = "native"
             cards = [
-                {"label": "Temp", "value": f"{cur['temperature']}°C", "meta": cur["condition"]},
-                {"label": "Humidity", "value": f"{cur['humidity']}%", "meta": f"Feels {cur['apparent_temperature']}°C"},
-                {"label": "Wind", "value": f"{cur['wind_speed']} km/h", "meta": freshness_label or f"{cur['pressure']} hPa"},
+                {"label": pack["temp"], "value": f"{cur['temperature']}°C", "meta": cur["condition"]},
+                {"label": pack["hum"], "value": f"{cur['humidity']}%", "meta": f"{pack['feels']} {cur['apparent_temperature']}°C"},
+                {"label": pack["wind"], "value": f"{cur['wind_speed']} km/h", "meta": freshness_label or f"{cur['pressure']} hPa"},
             ]
             data_source = "Open-Meteo Live Forecast API"
             limitations = "Point-grid observation/analysis updated periodically; say 'refresh' for a fresh fetch."
@@ -1034,12 +1053,29 @@ async def handle_chat(
                 f"Refresh weather in {city['name']}",
                 f"Compare it with {'Chennai' if city['name'].lower() != 'chennai' else 'Ooty'}",
                 f"Predict rainfall in {city['name']}",
-                "Show recent data",
+                "tsunami",
             ]
     except Exception as exc:
         reply = f"I couldn't retrieve live backend data for **{city_label}** right now (`{exc}`). Please verify connectivity or try another city."
         speak_text = f"Sorry, I could not retrieve weather data for {city['name']} right now."
         limitations = "Grounded error reported — no values were fabricated."
+
+    # Translate non-English/non-Tamil replies for intents not already natively localized
+    if lang_iso not in ("en", "ta") and not already_localized:
+        tr = await translator.translate_text_optional(reply, "en", lang_iso)
+        if tr:
+            reply, translation_mode = tr
+            tr_spk = await translator.translate_text_optional(speak_text, "en", lang_iso)
+            if tr_spk:
+                speak_text = tr_spk[0]
+        else:
+            # Honest zero-crash hybrid fallback using native section header
+            header_key = "tsunami_title" if intent == "tsunami" else ("risk_title" if intent == "risk" else None)
+            if header_key and lang_iso in translator._NATIVE_PACKS:
+                reply = f"**[{lang_info['native']}] {pack[header_key]}**\n" + reply
+                translation_mode = "hybrid_native"
+            else:
+                translation_mode = "fallback_en"
 
     meta = {
         "context": new_ctx,
@@ -1050,6 +1086,10 @@ async def handle_chat(
         "freshness_label": freshness_label,
         "fetched_at": fetched_at,
         "limitations": limitations,
+        "reply_language": lang_info["bcp47"],
+        "reply_language_code": lang_iso,
+        "reply_language_label": f"{lang_info['native']} ({lang_info['name']})",
+        "translation_mode": translation_mode,
     }
     db.save_assistant_message(session_id, "assistant", reply, intent=intent, metadata=meta, user_id=user_id)
 
@@ -1067,4 +1107,8 @@ async def handle_chat(
         "fetched_at": fetched_at,
         "limitations": limitations,
         "used_llm": used_llm_flag,
+        "reply_language": lang_info["bcp47"],
+        "reply_language_code": lang_iso,
+        "reply_language_label": f"{lang_info['native']} ({lang_info['name']})",
+        "translation_mode": translation_mode,
     }

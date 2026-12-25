@@ -19,7 +19,27 @@ const NexusAssistant = {
   chartCounter: 0,
 
   getLang() {
-    return document.getElementById("assistantLang")?.value || "en-US";
+    return document.getElementById("assistantLang")?.value || "auto";
+  },
+
+  getSpeechRecLang() {
+    const chosen = this.getLang();
+    if (chosen && chosen !== "auto") return chosen;
+    return navigator.language || "en-US";
+  },
+
+  pickBestVoice(bcp47) {
+    if (!window.speechSynthesis) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    const target = (bcp47 || "en-US").toLowerCase();
+    const base = target.split("-")[0];
+    return (
+      voices.find((v) => (v.lang || "").toLowerCase() === target) ||
+      voices.find((v) => (v.lang || "").toLowerCase().startsWith(base + "-")) ||
+      voices.find((v) => (v.lang || "").toLowerCase() === base) ||
+      null
+    );
   },
 
   setStatus(text) {
@@ -37,9 +57,13 @@ const NexusAssistant = {
   },
 
   init() {
+    if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
+      window.speechSynthesis.addEventListener("voiceschanged", () => {});
+      try { window.speechSynthesis.getVoices(); } catch (_) {}
+    }
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
-      this.setStatus("Voice recognition unavailable in this browser — typed chat active.");
+      this.setStatus("Voice recognition unavailable in this browser — typed chat active (27+ languages).");
     } else {
       this.recognition = new SpeechRec();
       this.recognition.interimResults = false;
@@ -81,19 +105,23 @@ const NexusAssistant = {
     document.getElementById("drawerMicBtn")?.addEventListener("click", () => this.toggleMic());
     document.getElementById("orbMicBtn")?.addEventListener("click", () => this.toggleMic());
 
-    // Sync EN / TA pill buttons with dropdown
+    // Sync language pill buttons with full 27-language dropdown
     document.querySelectorAll("[data-lang-pill]").forEach((pill) => {
       pill.addEventListener("click", () => {
         const lang = pill.dataset.langPill;
         const sel = document.getElementById("assistantLang");
         if (sel) sel.value = lang;
         document.querySelectorAll("[data-lang-pill]").forEach((p) => p.classList.toggle("active", p.dataset.langPill === lang));
-        this.setStatus(`Language switched to ${lang === "ta-IN" ? "தமிழ் (ta-IN)" : "English (en-US)"}`);
+        const label = sel?.options[sel.selectedIndex]?.textContent || lang;
+        this.setStatus(`Language set to ${label}`);
       });
     });
     document.getElementById("assistantLang")?.addEventListener("change", (e) => {
       const lang = e.target.value;
       document.querySelectorAll("[data-lang-pill]").forEach((p) => p.classList.toggle("active", p.dataset.langPill === lang));
+      const label = e.target.options[e.target.selectedIndex]?.textContent || lang;
+      const hasVoice = lang === "auto" || !!this.pickBestVoice(lang);
+      this.setStatus(hasVoice ? `Language set to ${label}` : `Language set to ${label} (text active; OS voice pack optional for audio)`);
     });
 
     document.getElementById("ttsToggleBtn")?.addEventListener("click", (e) => {
@@ -189,10 +217,11 @@ const NexusAssistant = {
       this.setStatus("Stopped listening.");
     } else {
       try {
-        this.recognition.lang = this.getLang();
+        const recLang = this.getSpeechRecLang();
+        this.recognition.lang = recLang;
         this.recognition.start();
         this.listening = true;
-        this.setStatus(`Listening (${this.getLang()})… Speak your weather question.`);
+        this.setStatus(`Listening (${recLang})… Speak in any supported language.`);
       } catch (err) {
         this.listening = false;
         this.setStatus("Microphone permission required — typed chat available.");
@@ -201,12 +230,15 @@ const NexusAssistant = {
     this.updateMicButtons();
   },
 
-  speak(text) {
+  speak(text, overrideLang = null) {
     if (!this.ttsEnabled || !window.speechSynthesis || !text) return;
     try {
       window.speechSynthesis.cancel();
+      const targetLang = overrideLang && overrideLang !== "auto" ? overrideLang : this.getSpeechRecLang();
       const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = this.getLang();
+      utt.lang = targetLang;
+      const bestVoice = this.pickBestVoice(targetLang);
+      if (bestVoice) utt.voice = bestVoice;
       utt.rate = 1.0;
       utt.onstart = () => { this.speaking = true; this.updateMicButtons(); };
       utt.onend = () => { this.speaking = false; this.updateMicButtons(); };
@@ -231,7 +263,7 @@ const NexusAssistant = {
       if (!this.messages.length) {
         box.innerHTML = `
           <div class="chat-msg assistant">
-            Ask me about <strong>live weather</strong>, <strong>7-day ML temperature or rainfall forecasts</strong>, <strong>anomaly detection</strong>, <strong>climate trends</strong>, or <strong>multi-city comparisons</strong>. Follow-ups like <em>"Compare it with Chennai"</em> remember your context!
+            Ask me in <strong>any language</strong> — English, தமிழ், हिन्दी, తెలుగు, മലയാളം, ಕನ್ನಡ, বাংলা, मराठी, Español, Français, Deutsch, العربية, 日本語, 한국어, 中文, Русский &amp; more! Auto-Detect is on for text &amp; voice replies.
           </div>`;
         return;
       }
@@ -248,9 +280,10 @@ const NexusAssistant = {
           chartHtml = `<div class="chat-mini-chart" id="${chartId}"></div>`;
           chartsToDraw.push({ id: chartId, data: meta.chart });
         }
+        const langTag = meta.reply_language_label ? ` · 🌐 ${escapeHtml(meta.reply_language_label)}` : "";
         const freshPart = meta.freshness_label ? ` · ${escapeHtml(meta.freshness_label)}` : "";
         const sourceHtml = meta.data_source
-          ? `<div class="chat-meta">Source: ${escapeHtml(meta.data_source)}${freshPart}${meta.limitations ? " · " + escapeHtml(meta.limitations) : ""}</div>`
+          ? `<div class="chat-meta">Source: ${escapeHtml(meta.data_source)}${langTag}${freshPart}${meta.limitations ? " · " + escapeHtml(meta.limitations) : ""}</div>`
           : "";
         return `<div class="chat-msg ${m.role === "user" ? "user" : "assistant"}">${this.formatMarkdownLight(m.content)}${cardsHtml}${chartHtml}${sourceHtml}</div>`;
       }).join("");
@@ -285,6 +318,9 @@ const NexusAssistant = {
           freshness_label: res.freshness_label,
           fetched_at: res.fetched_at,
           limitations: res.limitations,
+          reply_language: res.reply_language,
+          reply_language_label: res.reply_language_label,
+          translation_mode: res.translation_mode,
         },
       });
       if (res.suggestions && res.suggestions.length) {
@@ -294,12 +330,12 @@ const NexusAssistant = {
         }
       }
       this.renderAll();
-      this.setStatus(`Grounded reply (${res.intent})${res.freshness_label ? " · " + res.freshness_label : ""}`);
+      this.setStatus(`Grounded reply (${res.intent})${res.reply_language_label ? " · " + res.reply_language_label : ""}${res.freshness_label ? " · " + res.freshness_label : ""}`);
       const ctxCityEl = document.getElementById("asstCtxCity");
       const ctxIntentEl = document.getElementById("asstCtxIntent");
       if (ctxCityEl && res.context?.active_city) ctxCityEl.textContent = res.context.active_city;
       if (ctxIntentEl && res.intent) ctxIntentEl.textContent = res.intent;
-      this.speak(res.speak_text);
+      this.speak(res.speak_text, res.reply_language || null);
     } catch (err) {
       this.messages.push({ role: "assistant", content: `Error: ${err.message}`, metadata: {} });
       this.renderAll();
