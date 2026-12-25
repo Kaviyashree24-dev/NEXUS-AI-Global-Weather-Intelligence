@@ -304,7 +304,9 @@ def _detect_intent(text: str) -> str:
     )):
         return "conversation_recap"
 
-    # 2. Recent SQLite data summary
+    # 2. Recent SQLite data summary & Live USGS tsunami/seismic watch
+    if any(k in low for k in ("tsunami", "tidal wave", "சுனாமி")):
+        return "tsunami"
     if any(k in low for k in ("recent data", "recent update", "recent weather", "recent search", "recent prediction", "recent activity", "latest data", "latest update", "what did i search", "show recent", "சமீபத்திய")):
         return "recent_data"
 
@@ -411,7 +413,7 @@ async def handle_chat(
     for msg in prior_history:
         if msg["role"] == "assistant" and msg.get("metadata", {}).get("context"):
             prev_ctx.update(msg["metadata"]["context"])
-    allow_geo = intent not in ("conversation_recap", "recent_data", "greeting", "general_qa")
+    allow_geo = intent not in ("conversation_recap", "recent_data", "tsunami", "greeting", "general_qa")
     extracted = await _extract_cities(text, allow_geocode=allow_geo)
     used_llm_flag = False
 
@@ -656,6 +658,49 @@ async def handle_chat(
                 "Refresh weather in Ooty",
                 "Weather in London",
                 "Compare Tokyo and London",
+            ]
+
+        elif intent == "tsunami":
+            tsu = await weather_client.fetch_tsunami_seismic_feed(force_refresh=force_refresh)
+            events = tsu.get("tsunami_events") or []
+            fetched_at = tsu.get("fetched_at") or ""
+            freshness_label = "Cached" if tsu.get("cached") else "Live · just fetched"
+            if events:
+                ev_lines = [
+                    f"  • **M{e['magnitude']}** — {e['place']} (depth {e['depth_km']} km, `{(e['time_utc'] or '')[:16].replace('T', ' ')} UTC`)"
+                    for e in events[:5]
+                ]
+                reply = (
+                    f"**சுனாமி & நிலநடுக்க கண்காணிப்பு (USGS நேரடித் தரவு)**\n"
+                    f"கடந்த 7 நாட்களில் **{tsu['total_scanned']}** M4.5+ நிலநடுக்கங்களில் **{tsu['tsunami_count']}** சுனாமி-குறியிடப்பட்ட நிகழ்வுகள் கண்டறியப்பட்டன:\n"
+                    + "\n".join(ev_lines)
+                    + "\n\nஅதிகாரப்பூர்வ எச்சரிக்கைகளுக்கு: **tsunami.incois.gov.in** (இந்தியா) மற்றும் **tsunami.gov** (NOAA)."
+                    if is_ta
+                    else f"**Global Tsunami & Seismic Watch (Live USGS M4.5+ Feed — Past 7 Days)**\n"
+                    f"Scanned **{tsu['total_scanned']}** earthquakes worldwide; **{tsu['tsunami_count']}** carry an official USGS tsunami flag:\n"
+                    + "\n".join(ev_lines)
+                    + "\n\n*How tsunamis work:* Most tsunamis are triggered by sudden vertical displacement from undersea earthquakes (not weather systems). "
+                    f"Always check official advisories: **NOAA Tsunami.gov** & **INCOIS India** (`tsunami.incois.gov.in`)."
+                )
+                speak_text = f"In the past 7 days, USGS flagged {tsu['tsunami_count']} earthquakes for tsunami evaluation. The latest is magnitude {events[0]['magnitude']} near {events[0]['place']}."
+            else:
+                reply = (
+                    f"**Global Tsunami & Seismic Watch (USGS Past 7 Days)**\n"
+                    f"Scanned **{tsu['total_scanned']}** M4.5+ global earthquakes — **0** tsunami-flagged events in the past 7 days.\n"
+                    f"Always verify official advisories via **NOAA Tsunami.gov** or **INCOIS India** (`tsunami.incois.gov.in`)."
+                )
+                speak_text = f"Zero tsunami-flagged earthquakes were reported by USGS in the past 7 days across {tsu['total_scanned']} M4.5 plus events."
+            cards = [
+                {"label": "Tsunami Flags", "value": str(tsu["tsunami_count"]), "meta": "Past 7 days (USGS)"},
+                {"label": "Quakes Scanned", "value": str(tsu["total_scanned"]), "meta": "Global M4.5+"},
+                {"label": "Latest Flag", "value": f"M{events[0]['magnitude']}" if events else "None", "meta": (events[0]["place"][:22] if events else "All clear")},
+            ]
+            data_source = tsu["source"]
+            limitations = tsu["disclaimer"]
+            suggestions = [
+                "Show recent data",
+                "How do cyclones form?",
+                "Summarize our conversation",
             ]
 
         elif intent == "compare":

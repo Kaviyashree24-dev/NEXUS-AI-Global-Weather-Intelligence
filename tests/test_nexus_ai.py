@@ -429,5 +429,26 @@ def test_conversation_recap_and_general_qa(client: TestClient):
     client.delete(f"/api/assistant/history?session_id={sid}")
 
 
+def test_tsunami_feed_and_assistant(client: TestClient):
+    r = client.get("/api/hazards/tsunami")
+    assert r.status_code == 200
+    data = r.json()
+    assert "USGS" in data["source"]
+    assert "tsunami_events" in data and "official_sources" in data
+    assert any("tsunami.gov" in s["url"] for s in data["official_sources"])
+    assert any("incois.gov.in" in s["url"] for s in data["official_sources"])
+    assert "do NOT predict tsunamis" in data["disclaimer"]
+
+    sid = f"tsu_{uuid.uuid4().hex[:8]}"
+    a = client.post("/api/assistant/chat", json={"message": "tsunami", "session_id": sid})
+    assert a.status_code == 200
+    body = a.json()
+    assert body["intent"] == "tsunami"
+    assert "USGS" in body["reply"]
+    assert "incois.gov.in" in body["reply"].lower()
+    client.delete(f"/api/assistant/history?session_id={sid}")
+
+
+
 
 

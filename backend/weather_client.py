@@ -724,6 +724,103 @@ async def fetch_global_snapshot(force_refresh: bool = False) -> list[dict[str, A
     return results
 
 
+USGS_TSUNAMI_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson"
+
+
+async def fetch_tsunami_seismic_feed(force_refresh: bool = False) -> dict[str, Any]:
+    """Fetch real past-7-day M4.5+ global earthquakes & official USGS tsunami flags (keyless)."""
+    cache_key = "__usgs_tsunami__"
+    if not force_refresh:
+        cached = db.get_cached_live(cache_key, max_age_seconds=600)
+        if cached and "tsunami_events" in cached:
+            cached["cached"] = True
+            return cached
+
+    raw = None
+    last_exc: Optional[Exception] = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=18.0) as client:
+                resp = await client.get(USGS_TSUNAMI_URL, headers={"User-Agent": "NEXUS-AI/1.0"})
+                resp.raise_for_status()
+                raw = resp.json()
+                break
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                import asyncio as _asyncio
+                await _asyncio.sleep(0.6)
+
+    if raw is None:
+        stale = db.get_cached_live(cache_key, max_age_seconds=7 * 86400)
+        if stale and "tsunami_events" in stale:
+            stale["cached"] = True
+            stale["stale"] = True
+            return stale
+        raise last_exc or RuntimeError("Unable to reach USGS seismic/tsunami feed.")
+
+    tsunami_events: list[dict[str, Any]] = []
+    major_quakes: list[dict[str, Any]] = []
+    for feat in raw.get("features", []):
+        props = feat.get("properties") or {}
+        coords = (feat.get("geometry") or {}).get("coordinates") or [None, None, None]
+        lon, lat, depth = coords[0], coords[1], coords[2]
+        if lat is None or lon is None:
+            continue
+        mag = props.get("mag")
+        tsu_flag = int(props.get("tsunami") or 0)
+        ts_ms = props.get("time")
+        iso_time = (
+            datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).isoformat()
+            if ts_ms is not None
+            else ""
+        )
+        entry = {
+            "id": feat.get("id", ""),
+            "title": props.get("title", ""),
+            "place": props.get("place", "Unknown location"),
+            "magnitude": round(float(mag), 1) if mag is not None else None,
+            "depth_km": round(float(depth), 1) if depth is not None else None,
+            "latitude": round(float(lat), 4),
+            "longitude": round(float(lon), 4),
+            "tsunami_flag": bool(tsu_flag == 1),
+            "alert_level": props.get("alert"),
+            "time_utc": iso_time,
+            "usgs_url": props.get("url", "https://earthquake.usgs.gov/"),
+        }
+        if entry["tsunami_flag"]:
+            tsunami_events.append(entry)
+        elif (entry["magnitude"] or 0) >= 5.8:
+            major_quakes.append(entry)
+
+    tsunami_events.sort(key=lambda x: x["time_utc"], reverse=True)
+    major_quakes.sort(key=lambda x: x["time_utc"], reverse=True)
+
+    payload = {
+        "source": "USGS Real-Time Earthquakes GeoJSON (M4.5+ Past 7 Days)",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "cached": False,
+        "total_scanned": len(raw.get("features", [])),
+        "tsunami_count": len(tsunami_events),
+        "tsunami_events": tsunami_events[:15],
+        "major_quakes": major_quakes[:12],
+        "disclaimer": (
+            "USGS tsunami flags mark past-7-day seismic events flagged for tsunami potential evaluation — "
+            "NOT an official local emergency or evacuation warning. Weather ML models do NOT predict tsunamis."
+        ),
+        "official_sources": [
+            {"name": "NOAA / NWS Tsunami Warning Centers", "url": "https://www.tsunami.gov/"},
+            {"name": "INCOIS Indian Tsunami Early Warning", "url": "https://tsunami.incois.gov.in/"},
+            {"name": "USGS Earthquake Hazards Program", "url": "https://earthquake.usgs.gov/earthquakes/map/"},
+        ],
+    }
+    try:
+        db.set_cached_live(cache_key, payload)
+    except Exception:
+        pass
+    return payload
+
+
 async def fetch_historical_weather(
     latitude: float,
     longitude: float,

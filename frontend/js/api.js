@@ -45,6 +45,9 @@ const NexusAPI = {
     const p = new URLSearchParams({ lat: city.latitude, lon: city.longitude, days });
     return this._fetchJson(`/api/weather/nasa-power?${p}`);
   },
+  tsunamiFeed(refresh = false) {
+    return this._fetchJson(`/api/hazards/tsunami?refresh=${String(refresh)}`);
+  },
 
   // ML & What-if
   runForecast(city, target = "temperature", horizonDays = 7, years = 4) {

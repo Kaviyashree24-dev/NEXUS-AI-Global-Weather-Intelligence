@@ -446,6 +446,27 @@ async function loadRisk() {
   document.getElementById("officialLinks").innerHTML = data.official_sources.map((s) =>
     `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.name)} ↗</a>`
   ).join("");
+
+  // Populate Real-Time USGS Tsunami & Seismic Watch panel
+  const tsuList = document.getElementById("tsunamiEventsList");
+  const tsuBadge = document.getElementById("tsunamiCountBadge");
+  const tsuMeta = document.getElementById("tsunamiMeta");
+  if (tsuList) {
+    try {
+      const tsu = await NexusAPI.tsunamiFeed(false);
+      if (tsuBadge) tsuBadge.textContent = `${tsu.tsunami_count} Flagged (7d)`;
+      if (tsuMeta) tsuMeta.textContent = `Scanned ${tsu.total_scanned} M4.5+ global earthquakes · ${tsu.disclaimer}`;
+      const rows = (tsu.tsunami_events || []).map((ev) => `
+        <article class="anomaly-card sev-High">
+          <div class="anomaly-head"><span class="anomaly-date mono">${escapeHtml((ev.time_utc || "").slice(0, 16).replace("T", " "))} UTC</span><span class="badge badge-coral">🌊 Tsunami Flag · M${ev.magnitude}</span></div>
+          <div class="anomaly-cat">${escapeHtml(ev.place)}</div>
+          <div class="anomaly-ref">Depth: ${ev.depth_km ?? "—"} km · Coords: ${ev.latitude}°, ${ev.longitude}° · <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">USGS Report ↗</a> · <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">NOAA ↗</a> · <a href="https://tsunami.incois.gov.in/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">INCOIS ↗</a></div>
+        </article>`).join("");
+      tsuList.innerHTML = rows || `<p class="muted">Zero tsunami-flagged earthquakes in the past 7 days (USGS M4.5+ feed).</p>`;
+    } catch (_) {
+      tsuList.innerHTML = `<p class="muted">USGS seismic/tsunami feed temporarily unavailable. Check <a href="https://www.tsunami.gov/" target="_blank" style="color:var(--cyan);">tsunami.gov</a> or <a href="https://tsunami.incois.gov.in/" target="_blank" style="color:var(--cyan);">INCOIS</a>.</p>`;
+    }
+  }
 }
 
 function renderCompareChips() {
@@ -1030,6 +1051,10 @@ async function init() {
   });
   document.getElementById("layerSnowBtn")?.addEventListener("click", (e) => {
     const on = NexusMap.toggleSnow();
+    e.currentTarget.classList.toggle("active", on);
+  });
+  document.getElementById("layerTsunamiBtn")?.addEventListener("click", (e) => {
+    const on = NexusMap.toggleTsunami();
     e.currentTarget.classList.toggle("active", on);
   });
   document.getElementById("layerWindFlowBtn")?.addEventListener("click", (e) => {

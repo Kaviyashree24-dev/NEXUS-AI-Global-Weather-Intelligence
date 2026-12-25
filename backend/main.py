@@ -486,6 +486,15 @@ async def climate_risk(
         raise HTTPException(status_code=502, detail=f"Risk analysis failed: {exc}") from exc
 
 
+@app.get("/api/hazards/tsunami")
+async def tsunami_hazards(refresh: bool = Query(False)) -> dict[str, Any]:
+    """Return real past-7-day USGS M4.5+ earthquakes & official tsunami-flagged events."""
+    try:
+        return await weather_client.fetch_tsunami_seismic_feed(force_refresh=refresh)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Unable to fetch USGS tsunami feed: {exc}") from exc
+
+
 @app.post("/api/compare")
 async def compare_cities(req: CompareRequest) -> dict[str, Any]:
     async def _load_one(city: CompareCity) -> dict[str, Any]:

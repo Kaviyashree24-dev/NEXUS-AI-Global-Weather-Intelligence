@@ -469,6 +469,7 @@
                   <button class="chip-btn active" id="layerRadarBtn" title="Real live global precipitation radar (RainViewer)">Rain Radar</button>
                   <button class="chip-btn active" id="layerRainDropsBtn" title="Animated falling rain drops over stations experiencing live rain">💧 Rain Drops</button>
                   <button class="chip-btn active" id="layerSnowBtn" title="Animated drifting snowflakes over stations with snowfall or freezing precipitation">❄ Snow</button>
+                  <button class="chip-btn active" id="layerTsunamiBtn" title="Real USGS past-7-day M4.5+ earthquakes &amp; official tsunami-flagged events">🌊 Tsunami</button>
                   <button class="chip-btn active" id="layerWindFlowBtn" title="Animated wind streamlines interpolated from live stations">Wind Flow</button>
                   <button class="chip-btn" id="layerHeatFieldBtn" title="Station-interpolated thermal canvas overlay">Heat Field</button>
                 </div>
@@ -843,6 +844,16 @@
             <div class="risk-hero-badge" id="riskOverallBadge">—</div>
           </div>
           <div class="risk-grid" id="riskCardsGrid"></div>
+          <div class="panel glass-card" style="border-top-color:rgba(255,90,95,0.45);">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">🌊 Global Tsunami &amp; Seismic Watch (USGS Live)</h2>
+                <p class="panel-desc" id="tsunamiMeta">Past-7-day M4.5+ earthquakes &amp; official USGS tsunami flags (not a weather ML forecast).</p>
+              </div>
+              <span class="badge badge-coral" id="tsunamiCountBadge">—</span>
+            </div>
+            <div class="anomaly-list" id="tsunamiEventsList"></div>
+          </div>
           <div class="panel glass-card disclaimer-panel">
             <h2 class="panel-title">Disclaimer &amp; Official Meteorological Sources</h2>
             <p id="riskDisclaimer">Analytical risk indicators only — NOT official emergency warnings.</p>

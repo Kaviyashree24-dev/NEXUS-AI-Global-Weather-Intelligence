@@ -29,6 +29,9 @@ const NexusMap = {
   rainZones: [],
   snowEnabled: true,
   snowZones: [],
+  tsunamiLayer: null,
+  tsunamiEnabled: true,
+  tsunamiData: null,
   heatEnabled: false,
   layerMode: "temp",
   lastCities: [],
@@ -134,8 +137,84 @@ const NexusMap = {
       }
     });
 
-    // Load real live RainViewer precipitation radar frames automatically
+    // Load real live RainViewer precipitation radar & USGS tsunami/seismic feeds automatically
+    this.tsunamiLayer = L.layerGroup().addTo(this.map);
     this.loadRadar();
+    this.loadTsunami();
+  },
+
+  async loadTsunami() {
+    if (!this.map || typeof NexusAPI === "undefined" || !NexusAPI.tsunamiFeed) return;
+    try {
+      const data = await NexusAPI.tsunamiFeed(false);
+      this.tsunamiData = data;
+      if (this.tsunamiEnabled) this.renderTsunami();
+    } catch (_) {}
+  },
+
+  renderTsunami() {
+    if (!this.map || !this.tsunamiLayer) return;
+    this.tsunamiLayer.clearLayers();
+    if (!this.tsunamiEnabled || !this.tsunamiData) return;
+
+    const flagged = this.tsunamiData.tsunami_events || [];
+    const quakes = this.tsunamiData.major_quakes || [];
+
+    // Secondary amber dots for major M5.8+ quakes (non-tsunami flagged)
+    quakes.forEach((q) => {
+      const icon = L.divIcon({
+        className: "nx-tsu-wrap",
+        iconSize: [0, 0],
+        html: `<div class="nx-quake-pin" title="M${q.magnitude}"></div>`,
+      });
+      const m = L.marker([q.latitude, q.longitude], { icon, zIndexOffset: 240 });
+      m.bindTooltip(`Seismic M${q.magnitude}: ${q.place}`, { direction: "top" });
+      m.bindPopup(`
+        <div style="font-family:Inter,sans-serif;min-width:190px;color:#0f172a;">
+          <div style="font-weight:700;font-size:13px;color:#b45309;">M${q.magnitude} Earthquake (No Tsunami Flag)</div>
+          <div style="font-size:11.5px;margin:3px 0;">${escapeHtml(q.place)}</div>
+          <div style="font-size:11px;font-family:JetBrains Mono,monospace;">Depth: ${q.depth_km ?? "—"} km · ${(q.time_utc || "").slice(0, 16).replace("T", " ")} UTC</div>
+          <a href="${escapeHtml(q.usgs_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:6px;font-size:11px;color:#0284c7;">USGS Report ↗</a>
+        </div>`);
+      m.on("click", (e) => L.DomEvent.stopPropagation(e));
+      m.addTo(this.tsunamiLayer);
+    });
+
+    // Primary pulsing concentric wave rings for official USGS tsunami-flagged events
+    flagged.forEach((ev) => {
+      const icon = L.divIcon({
+        className: "nx-tsu-wrap",
+        iconSize: [0, 0],
+        html: `<div class="nx-tsu-pin"><span>🌊</span><span>M${ev.magnitude}</span></div>`,
+      });
+      const m = L.marker([ev.latitude, ev.longitude], { icon, zIndexOffset: 900 });
+      m.bindTooltip(`TSUNAMI FLAG · M${ev.magnitude}: ${ev.place}`, { direction: "top", offset: [0, -14] });
+      m.bindPopup(`
+        <div style="font-family:Inter,sans-serif;min-width:220px;color:#0f172a;">
+          <div style="font-weight:700;font-size:13px;color:#be123c;">🌊 USGS Tsunami-Flagged Event · M${ev.magnitude}</div>
+          <div style="font-size:12px;font-weight:600;margin:3px 0;">${escapeHtml(ev.place)}</div>
+          <div style="font-size:11px;font-family:JetBrains Mono,monospace;">Depth: ${ev.depth_km ?? "—"} km · ${(ev.time_utc || "").slice(0, 16).replace("T", " ")} UTC</div>
+          <div style="font-size:10.5px;color:#475569;margin-top:6px;">Check official advisories before acting:</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;font-size:11px;">
+            <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:#0284c7;">USGS ↗</a>
+            <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:#0284c7;">NOAA Tsunami.gov ↗</a>
+            <a href="https://tsunami.incois.gov.in/" target="_blank" rel="noopener noreferrer" style="color:#0284c7;">INCOIS India ↗</a>
+          </div>
+        </div>`);
+      m.on("click", (e) => L.DomEvent.stopPropagation(e));
+      m.addTo(this.tsunamiLayer);
+    });
+  },
+
+  toggleTsunami() {
+    this.tsunamiEnabled = !this.tsunamiEnabled;
+    if (this.tsunamiEnabled) {
+      if (this.tsunamiData) this.renderTsunami();
+      else this.loadTsunami();
+    } else if (this.tsunamiLayer) {
+      this.tsunamiLayer.clearLayers();
+    }
+    return this.tsunamiEnabled;
   },
 
   setBasemap(style) {
