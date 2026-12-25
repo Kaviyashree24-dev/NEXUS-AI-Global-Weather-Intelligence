@@ -319,7 +319,11 @@ def _detect_intent(text: str) -> str:
         return "compare"
     if any(k in low for k in ("anomal", "unusual", "abnormal", "outlier", "weird", "அசாதாரண")):
         return "anomaly"
-    if any(k in low for k in ("risk", "heatwave", "flood", "drought", "extreme", "danger", "alert", "ஆபத்து", "எச்சரிக்கை")):
+    if any(k in low for k in (
+        "risk", "heatwave", "flood", "drought", "extreme", "danger", "alert",
+        "warning", "early warning", "before danger", "is it safe", "upcoming storm",
+        "ஆபத்து", "எச்சரிக்கை", "முன்னெச்சரிக்கை",
+    )):
         return "risk"
     if any(k in low for k in ("rain", "precip", "shower", "மழை")) and any(k in low for k in ("predict", "forecast", "will it", "next", "tomorrow", "week", "முன்னறிவிப்பு", "கணிப்பு")):
         return "rain_forecast"
@@ -887,26 +891,45 @@ async def handle_chat(
                 weather_client.fetch_live_weather(city["latitude"], city["longitude"], city["name"], city.get("country", ""), force_refresh=force_refresh),
                 weather_client.fetch_historical_weather(city["latitude"], city["longitude"], years=3, name=city["name"]),
             )
+            tsu = None
+            try:
+                tsu = await weather_client.fetch_tsunami_seismic_feed(force_refresh=False)
+            except Exception:
+                tsu = None
             freshness_label = live.get("freshness_label") or ""
             fetched_at = live.get("fetched_at") or ""
             rk = await asyncio.to_thread(analytics.analyze_extreme_risk, live, rows)
+            ew = await asyncio.to_thread(analytics.compute_early_warnings, live, tsu)
             highs = [i["title"] for i in rk["indicators"] if i["level"] == "High"]
             mods = [i["title"] for i in rk["indicators"] if i["level"] == "Moderate"]
-            reply = (
-                f"**Analytical Risk Overview — {city['name']}: {rk['overall_level']}**\n"
-                f"• High indicators: {', '.join(highs) if highs else 'None'}\n"
-                f"• Moderate indicators: {', '.join(mods) if mods else 'None'}\n"
-                f"Derived from documented thresholds and upcoming 7-day reference forecasts."
-            )
-            speak_text = f"Analytical risk status for {city['name']} is {rk['overall_level']}, with {rk['high_risk_count']} high and {rk['moderate_risk_count']} moderate indicators."
-            cards = [
-                {"label": "Overall", "value": rk["overall_level"], "meta": city["name"]},
-                {"label": "High", "value": str(rk["high_risk_count"]), "meta": "Indicators"},
-                {"label": "Moderate", "value": str(rk["moderate_risk_count"]), "meta": "Indicators"},
+            alert_lines = [
+                f"  • [{a['severity']}] {a['icon']} **{a['title']}** ({a['lead_time_label']}) — {a['peak_value']}"
+                for a in ew["alerts"][:4]
             ]
-            data_source = "Open-Meteo Forecast + Historical Percentiles"
-            limitations = rk["disclaimer"]
-            suggestions = [f"Predict rainfall in {city['name']}", f"Check anomalies in {city['name']}"]
+            alerts_block = (
+                "\n\n**Pre-Danger Early Warnings:**\n" + "\n".join(alert_lines)
+                if alert_lines
+                else "\n\n**Pre-Danger Early Warnings:** All clear — no severe weather thresholds or close tsunami flags detected right now."
+            )
+            reply = (
+                f"**Early Warning & Risk Overview — {city['name']}: {ew['status']} Alerts / {rk['overall_level']} Risk**\n"
+                f"• High risk indicators: {', '.join(highs) if highs else 'None'}\n"
+                f"• Moderate risk indicators: {', '.join(mods) if mods else 'None'}"
+                f"{alerts_block}\n\n"
+                f"_{ew['scientific_note']}_"
+            )
+            speak_text = (
+                f"For {city['name']}, early warning status is {ew['status']} with {ew['alert_count']} active upcoming alerts, "
+                f"and overall 7-day analytical risk is {rk['overall_level']}."
+            )
+            cards = [
+                {"label": "Alert Status", "value": ew["status"], "meta": f"{ew['alert_count']} upcoming"},
+                {"label": "7d Risk", "value": rk["overall_level"], "meta": city["name"]},
+                {"label": "High Alerts", "value": str(ew["high_count"]), "meta": "Pre-danger"},
+            ]
+            data_source = "Open-Meteo Hourly/7d Forecast + Historical Percentiles + USGS Seismic Feed"
+            limitations = ew["scientific_note"]
+            suggestions = [f"Predict rainfall in {city['name']}", "tsunami", f"Check anomalies in {city['name']}"]
 
         elif intent == "climate":
             rows = await weather_client.fetch_historical_weather(city["latitude"], city["longitude"], years=4, name=city["name"])

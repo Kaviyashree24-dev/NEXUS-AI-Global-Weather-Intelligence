@@ -418,6 +418,28 @@
             <input type="search" id="citySearchInput" class="search-input" placeholder="Search city or lat, lon (e.g. 51.51, -0.13)..." autocomplete="off" />
             <div class="search-dropdown hidden" id="searchDropdown"></div>
           </div>
+          <div class="alerts-bell-wrap" id="alertsBellWrap">
+            <button type="button" class="btn btn-secondary alerts-bell-btn" id="alertsBellBtn" title="Pre-Danger Early Warnings" aria-label="Early warnings" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="alerts-bell-badge hidden" id="alertsBellBadge">0</span>
+            </button>
+            <div class="alerts-popover hidden" id="alertsPopover" role="region" aria-label="Early Warning Alerts">
+              <div class="alerts-popover-head">
+                <div>
+                  <strong style="font-size:13px;">Early Warning Monitor</strong>
+                  <div class="muted" style="font-size:11px;" id="alertsPopoverCity">Checking upcoming hazards…</div>
+                </div>
+                <span class="badge badge-emerald" id="alertsPopoverStatus">Clear</span>
+              </div>
+              <div class="alerts-popover-list" id="alertsPopoverList">
+                <p class="muted" style="font-size:12px;">Loading forecast scan…</p>
+              </div>
+              <div class="alerts-popover-foot">
+                <button type="button" class="chip-btn" id="enableBrowserAlertsBtn" title="Receive desktop alerts for High warnings">🔔 Browser Alerts</button>
+                <button type="button" class="btn btn-outline-cyan btn-sm" id="openRiskFromBellBtn">Risk &amp; Tsunami →</button>
+              </div>
+            </div>
+          </div>
           <button class="btn btn-secondary" id="refreshBtn" title="Refresh active view">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
           </button>
@@ -432,6 +454,19 @@
       <main class="content" id="mainContent">
         <!-- Global Dashboard -->
         <section class="view active" id="view-dashboard">
+          <div class="early-warning-banner hidden" id="earlyWarningBanner" role="alert">
+            <div class="ew-banner-left">
+              <span class="ew-banner-icon" id="ewBannerIcon">⚠️</span>
+              <div>
+                <div class="ew-banner-title" id="ewBannerTitle">Early Warning</div>
+                <div class="ew-banner-sub" id="ewBannerSub">Checking upcoming conditions…</div>
+              </div>
+            </div>
+            <div class="inline-actions">
+              <span class="ew-lead-pill" id="ewBannerLead">—</span>
+              <button type="button" class="btn btn-outline-cyan btn-sm" id="ewBannerViewBtn">View Alerts →</button>
+            </div>
+          </div>
           <div class="kpi-grid">
             <article class="kpi-card glass-card">
               <span class="kpi-label">Global Mean (20 Stations)</span>
@@ -842,6 +877,17 @@
               <p class="risk-hero-desc" id="riskOverallDesc">Comparing upcoming 7-day forecast and trailing 14-day rainfall against local historical percentiles.</p>
             </div>
             <div class="risk-hero-badge" id="riskOverallBadge">—</div>
+          </div>
+          <div class="panel glass-card" id="earlyWarningsPanel" style="border-top-color:rgba(240,165,66,0.5);">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">⚠️ Early Warning Timeline (Before Danger Arrives)</h2>
+                <p class="panel-desc" id="earlyWarningsMeta">Scanning upcoming hourly &amp; 7-day forecasts for storms, rapid pressure drops, heavy rain, gales, heat, ice, and USGS tsunami proximity.</p>
+              </div>
+              <span class="badge badge-emerald" id="earlyWarningsBadge">Clear</span>
+            </div>
+            <div class="ew-grid" id="earlyWarningsList"></div>
+            <p class="muted" style="font-size:11px;margin-top:10px;" id="earlyWarningsNote"></p>
           </div>
           <div class="risk-grid" id="riskCardsGrid"></div>
           <div class="panel glass-card" style="border-top-color:rgba(255,90,95,0.45);">

@@ -292,6 +292,9 @@ async function loadDashboard(force = false) {
         <div class="f-day-rain mono">${(d.precipitation_sum || 0).toFixed(1)} mm</div>
       </div>`;
   }).join("");
+
+  // Non-blocking early-warning check for the active location (alerts before danger arrives)
+  loadEarlyWarnings(false).catch(() => {});
 }
 
 async function loadForecast() {
@@ -427,6 +430,123 @@ async function loadAnomalies() {
     : `<p class="muted">No unusual anomalies detected.</p>`;
 }
 
+function renderEarlyWarningItem(a) {
+  const sevCls = a.severity === "High" ? "sev-High" : "sev-Moderate";
+  const badgeCls = a.severity === "High" ? "badge-coral" : "badge-amber";
+  return `
+    <article class="ew-alert-item ${sevCls}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <span style="font-weight:700;font-size:12.5px;">${a.icon || "⚠️"} ${escapeHtml(a.title)}</span>
+        <span class="inline-actions" style="gap:6px;">
+          <span class="ew-lead-pill">${escapeHtml(a.lead_time_label || "Ahead")}</span>
+          <span class="badge ${badgeCls}">${escapeHtml(a.severity)}</span>
+        </span>
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;">${escapeHtml(a.message)}</div>
+      <div class="muted" style="font-size:11px;margin-top:3px;">Peak: <strong style="color:var(--ink);">${escapeHtml(a.peak_value || "—")}</strong> · Rule: ${escapeHtml(a.threshold || "—")}</div>
+      <div class="ew-alert-action"><strong>Action:</strong> ${escapeHtml(a.recommended_action || "")}</div>
+    </article>`;
+}
+
+function maybeSendBrowserNotification(ew) {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const highs = (ew.alerts || []).filter((a) => a.severity === "High");
+    if (!highs.length) return;
+    const top = highs[0];
+    const dedupeKey = `nx_notified_${ew.location_name}_${top.id}_${(top.onset_time || "").slice(0, 13)}`;
+    if (sessionStorage.getItem(dedupeKey)) return;
+    sessionStorage.setItem(dedupeKey, "1");
+    new Notification(`NEXUS AI Alert — ${ew.location_name}`, {
+      body: `${top.icon || "⚠️"} ${top.title} (${top.lead_time_label}): ${top.peak_value}. ${top.recommended_action}`,
+    });
+  } catch (_) {}
+}
+
+function syncEarlyWarningsUI(ew) {
+  if (!ew) return;
+  state.lastEarlyWarnings = ew;
+  const bellBtn = document.getElementById("alertsBellBtn");
+  const bellBadge = document.getElementById("alertsBellBadge");
+  const popCity = document.getElementById("alertsPopoverCity");
+  const popStatus = document.getElementById("alertsPopoverStatus");
+  const popList = document.getElementById("alertsPopoverList");
+
+  if (bellBadge && bellBtn) {
+    bellBtn.classList.remove("has-high", "has-moderate");
+    if (ew.alert_count > 0) {
+      bellBadge.textContent = String(ew.alert_count);
+      bellBadge.classList.remove("hidden");
+      bellBadge.className = `alerts-bell-badge sev-${ew.status}`;
+      bellBtn.classList.add(ew.status === "High" ? "has-high" : "has-moderate");
+    } else {
+      bellBadge.classList.add("hidden");
+    }
+  }
+  if (popCity) popCity.textContent = `${ew.location_name} · ${ew.alert_count} active`;
+  if (popStatus) {
+    popStatus.textContent = ew.status;
+    popStatus.className = `badge ${ew.status === "High" ? "badge-coral" : (ew.status === "Moderate" ? "badge-amber" : "badge-emerald")}`;
+  }
+  if (popList) {
+    popList.innerHTML = ew.alerts && ew.alerts.length
+      ? ew.alerts.slice(0, 5).map(renderEarlyWarningItem).join("")
+      : `<p class="muted" style="font-size:12px;">✅ All clear for ${escapeHtml(ew.location_name)} — no severe weather thresholds or nearby tsunami flags detected in the upcoming forecast.</p>`;
+  }
+
+  // Auto-surfacing Dashboard Pre-Danger Banner (hidden when Clear)
+  const banner = document.getElementById("earlyWarningBanner");
+  if (banner) {
+    if (ew.alerts && ew.alerts.length > 0) {
+      const top = ew.alerts[0];
+      banner.classList.remove("hidden", "sev-High", "sev-Moderate");
+      banner.classList.add(ew.status === "High" ? "sev-High" : "sev-Moderate");
+      document.getElementById("ewBannerIcon").textContent = top.icon || "⚠️";
+      document.getElementById("ewBannerTitle").textContent = `${top.severity} Early Warning · ${ew.location_name}: ${top.title}`;
+      const extra = ew.alerts.length > 1 ? ` (+${ew.alerts.length - 1} more alert${ew.alerts.length > 2 ? "s" : ""})` : "";
+      document.getElementById("ewBannerSub").textContent = `${top.message}${extra}`;
+      document.getElementById("ewBannerLead").textContent = top.lead_time_label || "Ahead";
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  // Risk view Early Warning Timeline panel
+  const ewList = document.getElementById("earlyWarningsList");
+  const ewBadge = document.getElementById("earlyWarningsBadge");
+  const ewMeta = document.getElementById("earlyWarningsMeta");
+  const ewNote = document.getElementById("earlyWarningsNote");
+  if (ewList) {
+    ewList.innerHTML = ew.alerts && ew.alerts.length
+      ? ew.alerts.map(renderEarlyWarningItem).join("")
+      : `<p class="muted" style="font-size:12.5px;">✅ No upcoming severe weather thresholds or nearby USGS tsunami flags detected for ${escapeHtml(ew.location_name)}.</p>`;
+  }
+  if (ewBadge) {
+    if (ew.status === "Clear") {
+      ewBadge.textContent = "All Clear";
+    } else if (ew.high_count > 0 && ew.moderate_count > 0) {
+      ewBadge.textContent = `${ew.high_count} High · ${ew.moderate_count} Mod`;
+    } else if (ew.high_count > 0) {
+      ewBadge.textContent = `${ew.high_count} High`;
+    } else {
+      ewBadge.textContent = `${ew.moderate_count} Moderate`;
+    }
+    ewBadge.className = `badge ${ew.status === "High" ? "badge-coral" : (ew.status === "Moderate" ? "badge-amber" : "badge-emerald")}`;
+  }
+  if (ewMeta) {
+    ewMeta.textContent = `${ew.location_name}: ${ew.high_count} high and ${ew.moderate_count} moderate pre-danger alerts across upcoming hourly/7-day forecasts & USGS seismic watch.`;
+  }
+  if (ewNote) ewNote.textContent = ew.scientific_note || "";
+
+  maybeSendBrowserNotification(ew);
+}
+
+async function loadEarlyWarnings(force = false) {
+  const ew = await NexusAPI.earlyWarnings(state.activeCity, force);
+  syncEarlyWarningsUI(ew);
+  return ew;
+}
+
 async function loadRisk() {
   const data = await NexusAPI.risk(state.activeCity);
   document.getElementById("riskOverallTitle").textContent = `${data.location_name}: ${data.overall_level} Analytical Risk`;
@@ -447,6 +567,16 @@ async function loadRisk() {
     `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.name)} ↗</a>`
   ).join("");
 
+  if (data.early_warnings) {
+    syncEarlyWarningsUI(data.early_warnings);
+  }
+
+  // Build distance lookup from active station if returned by early_warnings
+  const distMap = {};
+  ((data.early_warnings && data.early_warnings.proximity_events) || []).forEach((p) => {
+    if (p.id != null) distMap[p.id] = p.distance_km;
+  });
+
   // Populate Real-Time USGS Tsunami & Seismic Watch panel
   const tsuList = document.getElementById("tsunamiEventsList");
   const tsuBadge = document.getElementById("tsunamiCountBadge");
@@ -456,12 +586,16 @@ async function loadRisk() {
       const tsu = await NexusAPI.tsunamiFeed(false);
       if (tsuBadge) tsuBadge.textContent = `${tsu.tsunami_count} Flagged (7d)`;
       if (tsuMeta) tsuMeta.textContent = `Scanned ${tsu.total_scanned} M4.5+ global earthquakes · ${tsu.disclaimer}`;
-      const rows = (tsu.tsunami_events || []).map((ev) => `
+      const rows = (tsu.tsunami_events || []).map((ev) => {
+        const km = distMap[ev.id];
+        const distTxt = km != null ? ` · <strong>${Math.round(km).toLocaleString()} km from ${escapeHtml(data.location_name)}</strong>` : "";
+        return `
         <article class="anomaly-card sev-High">
           <div class="anomaly-head"><span class="anomaly-date mono">${escapeHtml((ev.time_utc || "").slice(0, 16).replace("T", " "))} UTC</span><span class="badge badge-coral">🌊 Tsunami Flag · M${ev.magnitude}</span></div>
           <div class="anomaly-cat">${escapeHtml(ev.place)}</div>
-          <div class="anomaly-ref">Depth: ${ev.depth_km ?? "—"} km · Coords: ${ev.latitude}°, ${ev.longitude}° · <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">USGS Report ↗</a> · <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">NOAA ↗</a> · <a href="https://tsunami.incois.gov.in/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">INCOIS ↗</a></div>
-        </article>`).join("");
+          <div class="anomaly-ref">Depth: ${ev.depth_km ?? "—"} km · Coords: ${ev.latitude}°, ${ev.longitude}°${distTxt} · <a href="${escapeHtml(ev.usgs_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">USGS Report ↗</a> · <a href="https://www.tsunami.gov/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">NOAA ↗</a> · <a href="https://tsunami.incois.gov.in/" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);">INCOIS ↗</a></div>
+        </article>`;
+      }).join("");
       tsuList.innerHTML = rows || `<p class="muted">Zero tsunami-flagged earthquakes in the past 7 days (USGS M4.5+ feed).</p>`;
     } catch (_) {
       tsuList.innerHTML = `<p class="muted">USGS seismic/tsunami feed temporarily unavailable. Check <a href="https://www.tsunami.gov/" target="_blank" style="color:var(--cyan);">tsunami.gov</a> or <a href="https://tsunami.incois.gov.in/" target="_blank" style="color:var(--cyan);">INCOIS</a>.</p>`;
@@ -1018,6 +1152,50 @@ async function init() {
   document.getElementById("menuBtn").onclick = () => document.getElementById("sidebar").classList.add("open");
   document.getElementById("sidebarClose").onclick = () => document.getElementById("sidebar").classList.remove("open");
   document.getElementById("refreshBtn").onclick = () => loadViewData(state.activeView, true);
+  // Early Warning bell popover & Browser Alerts opt-in
+  const bellBtn = document.getElementById("alertsBellBtn");
+  const bellPop = document.getElementById("alertsPopover");
+  const browserAlertsBtn = document.getElementById("enableBrowserAlertsBtn");
+  if (browserAlertsBtn && "Notification" in window && Notification.permission === "granted") {
+    browserAlertsBtn.classList.add("active");
+    browserAlertsBtn.textContent = "🔔 Alerts On";
+  }
+  if (bellBtn && bellPop) {
+    bellBtn.onclick = (e) => {
+      e.stopPropagation();
+      const willOpen = bellPop.classList.contains("hidden");
+      bellPop.classList.toggle("hidden", !willOpen);
+      bellBtn.setAttribute("aria-expanded", String(willOpen));
+      if (willOpen && !state.lastEarlyWarnings) loadEarlyWarnings(false).catch(() => {});
+    };
+    document.addEventListener("click", (e) => {
+      if (!bellPop.classList.contains("hidden") && !e.target.closest("#alertsBellWrap")) {
+        bellPop.classList.add("hidden");
+        bellBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+  document.getElementById("openRiskFromBellBtn")?.addEventListener("click", () => {
+    bellPop?.classList.add("hidden");
+    bellBtn?.setAttribute("aria-expanded", "false");
+    switchView("risk");
+  });
+  document.getElementById("ewBannerViewBtn")?.addEventListener("click", () => switchView("risk"));
+  browserAlertsBtn?.addEventListener("click", async () => {
+    if (!("Notification" in window)) {
+      toast("Browser notifications are not supported in this browser.", "info");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === "granted") {
+      browserAlertsBtn.classList.add("active");
+      browserAlertsBtn.textContent = "🔔 Alerts On";
+      toast("Desktop alerts enabled for High pre-danger warnings.", "success");
+      if (state.lastEarlyWarnings) maybeSendBrowserNotification(state.lastEarlyWarnings);
+    } else {
+      toast("Browser alert permission was not granted.", "info");
+    }
+  });
   document.getElementById("goToForecastBtn").onclick = () => switchView("forecast");
   document.getElementById("openMiniAssistantBtn").onclick = () => document.getElementById("assistantDrawer").classList.remove("hidden");
   document.getElementById("runMlBtn").onclick = () => loadForecast();

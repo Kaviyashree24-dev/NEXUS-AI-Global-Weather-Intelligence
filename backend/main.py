@@ -481,9 +481,37 @@ async def climate_risk(
             weather_client.fetch_live_weather(lat, lon, name=name, country=country),
             weather_client.fetch_historical_weather(lat, lon, years=3, name=name),
         )
-        return await asyncio.to_thread(analytics.analyze_extreme_risk, live_data, rows)
+        tsu = None
+        try:
+            tsu = await weather_client.fetch_tsunami_seismic_feed(force_refresh=False)
+        except Exception:
+            tsu = None
+        risk = await asyncio.to_thread(analytics.analyze_extreme_risk, live_data, rows)
+        risk["early_warnings"] = await asyncio.to_thread(analytics.compute_early_warnings, live_data, tsu)
+        return risk
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Risk analysis failed: {exc}") from exc
+
+
+@app.get("/api/alerts/early-warnings")
+async def early_warnings(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    name: str = Query("Selected Location"),
+    country: str = Query(""),
+    refresh: bool = Query(False),
+) -> dict[str, Any]:
+    """Proactive pre-danger alerts from upcoming hourly/7d NWP forecasts + post-detection USGS tsunami proximity."""
+    try:
+        live_data = await weather_client.fetch_live_weather(lat, lon, name=name, country=country, force_refresh=refresh)
+        tsu = None
+        try:
+            tsu = await weather_client.fetch_tsunami_seismic_feed(force_refresh=refresh)
+        except Exception:
+            tsu = None
+        return await asyncio.to_thread(analytics.compute_early_warnings, live_data, tsu)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Unable to compute early warnings: {exc}") from exc
 
 
 @app.get("/api/hazards/tsunami")

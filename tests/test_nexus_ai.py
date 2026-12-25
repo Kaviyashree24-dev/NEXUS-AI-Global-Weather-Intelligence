@@ -500,3 +500,59 @@ def test_live_weather_stale_fallback_on_timeout(client: TestClient, monkeypatch)
     finally:
         if original_cached:
             db.set_cached_live(loc_key, original_cached)
+
+
+def test_early_warnings_precursors_and_tsunami_proximity(client: TestClient):
+    from backend import analytics
+
+    synthetic_live = {
+        "name": "Sendai",
+        "latitude": 38.27,
+        "longitude": 140.87,
+        "hourly_upcoming": [
+            {"time": "10:00", "full_time": "2026-12-25T10:00", "hours_ahead": 0, "temperature": 18.0, "pressure": 1016.0, "precipitation": 0.0, "weather_code": 2, "wind_speed": 14.0},
+            {"time": "13:00", "full_time": "2026-12-25T13:00", "hours_ahead": 3, "temperature": 17.0, "pressure": 1010.0, "precipitation": 0.5, "weather_code": 61, "wind_speed": 26.0},
+            {"time": "16:00", "full_time": "2026-12-25T16:00", "hours_ahead": 6, "temperature": 16.0, "pressure": 1006.0, "precipitation": 12.5, "weather_code": 96, "wind_speed": 55.0},
+        ],
+        "api_forecast_7d": [],
+    }
+    synthetic_tsu = {
+        "tsunami_events": [
+            {
+                "id": "us_test_1",
+                "magnitude": 7.1,
+                "place": "East of Hokkaido, Japan",
+                "time_utc": "2026-12-25T08:00:00+00:00",
+                "latitude": 44.03,
+                "longitude": 147.61,
+            }
+        ]
+    }
+    ew = analytics.compute_early_warnings(synthetic_live, synthetic_tsu)
+    cats = {a["category"] for a in ew["alerts"]}
+    assert ew["status"] == "High"
+    assert "thunderstorm" in cats
+    assert "heavy_rain" in cats
+    assert "strong_wind" in cats
+    assert "pressure_drop" in cats
+    assert "tsunami_proximity" in cats
+    rain_alert = next(a for a in ew["alerts"] if a["category"] == "heavy_rain")
+    assert rain_alert["lead_time_label"] == "In 6h"
+    assert ew["proximity_events"][0]["distance_km"] < 1500
+
+    # Live API endpoint
+    r = client.get("/api/alerts/early-warnings?lat=51.5074&lon=-0.1278&name=London&country=United+Kingdom")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] in ("Clear", "Moderate", "High")
+    assert "alerts" in body and "scientific_note" in body
+
+    # Assistant recognizes "alert before danger"
+    sid = f"ew_{uuid.uuid4().hex[:8]}"
+    ar = client.post("/api/assistant/chat", json={"message": "early warning alert before danger in London", "session_id": sid})
+    assert ar.status_code == 200
+    ab = ar.json()
+    assert ab["intent"] == "risk"
+    assert "Pre-Danger Early Warnings" in ab["reply"]
+    client.delete(f"/api/assistant/history?session_id={sid}")
+

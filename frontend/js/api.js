@@ -48,6 +48,10 @@ const NexusAPI = {
   tsunamiFeed(refresh = false) {
     return this._fetchJson(`/api/hazards/tsunami?refresh=${String(refresh)}`);
   },
+  earlyWarnings(city, refresh = false) {
+    const p = new URLSearchParams({ lat: city.latitude, lon: city.longitude, name: city.name, country: city.country || "", refresh: String(refresh) });
+    return this._fetchJson(`/api/alerts/early-warnings?${p}`);
+  },
 
   // ML & What-if
   runForecast(city, target = "temperature", horizonDays = 7, years = 4) {

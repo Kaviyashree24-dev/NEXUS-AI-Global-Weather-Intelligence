@@ -538,6 +538,8 @@ async def fetch_live_weather(
                 "temperature_2m",
                 "pressure_msl",
                 "precipitation_probability",
+                "precipitation",
+                "weather_code",
                 "wind_speed_10m",
             ]
         ),
@@ -599,7 +601,8 @@ async def fetch_live_weather(
         )
 
     hourly_raw = raw.get("hourly", {})
-    h_times = hourly_raw.get("time", [])[:24]
+    all_h_times = hourly_raw.get("time", [])
+    h_times = all_h_times[:24]
     hourly_24h = [
         {
             "time": t[11:16] if "T" in t else t,
@@ -607,9 +610,33 @@ async def fetch_live_weather(
             "temperature": _idx(hourly_raw.get("temperature_2m"), i),
             "pressure": _idx(hourly_raw.get("pressure_msl"), i),
             "precip_probability": _idx(hourly_raw.get("precipitation_probability"), i),
+            "precipitation": _idx(hourly_raw.get("precipitation"), i),
+            "weather_code": _idx(hourly_raw.get("weather_code"), i),
             "wind_speed": _idx(hourly_raw.get("wind_speed_10m"), i),
         }
         for i, t in enumerate(h_times)
+    ]
+
+    cur_hour_prefix = (cur.get("time") or "")[:13]
+    start_idx = 0
+    if cur_hour_prefix:
+        for i, t in enumerate(all_h_times):
+            if t[:13] >= cur_hour_prefix:
+                start_idx = i
+                break
+    hourly_upcoming = [
+        {
+            "time": all_h_times[i][11:16] if "T" in all_h_times[i] else all_h_times[i],
+            "full_time": all_h_times[i],
+            "hours_ahead": idx_rel,
+            "temperature": _idx(hourly_raw.get("temperature_2m"), i),
+            "pressure": _idx(hourly_raw.get("pressure_msl"), i),
+            "precip_probability": _idx(hourly_raw.get("precipitation_probability"), i),
+            "precipitation": _idx(hourly_raw.get("precipitation"), i),
+            "weather_code": _idx(hourly_raw.get("weather_code"), i),
+            "wind_speed": _idx(hourly_raw.get("wind_speed_10m"), i),
+        }
+        for idx_rel, i in enumerate(range(start_idx, min(start_idx + 48, len(all_h_times))))
     ]
 
     tz_name = raw.get("timezone", "UTC")
@@ -655,6 +682,7 @@ async def fetch_live_weather(
         },
         "api_forecast_7d": daily_forecast,
         "hourly_24h": hourly_24h,
+        "hourly_upcoming": hourly_upcoming,
     }
     db.set_cached_live(loc_key, payload)
     return payload

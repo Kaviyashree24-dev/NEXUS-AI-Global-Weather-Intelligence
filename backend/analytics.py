@@ -470,3 +470,483 @@ def analyze_extreme_risk(
             {"name": "NOAA Weather & Alerts", "url": "https://www.weather.gov/"},
         ],
     }
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance between two coordinates in kilometers."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return round(2.0 * r * math.asin(min(1.0, math.sqrt(a))), 0)
+
+
+def _lead_label_hours(hours_ahead: int) -> str:
+    if hours_ahead <= 0:
+        return "Active / Now"
+    if hours_ahead < 24:
+        return f"In {hours_ahead}h"
+    days = hours_ahead // 24
+    rem = hours_ahead % 24
+    return f"In {days}d {rem}h" if rem else f"In {days}d"
+
+
+def _lead_label_days(day_index: int) -> str:
+    if day_index <= 0:
+        return "Today"
+    if day_index == 1:
+        return "Tomorrow"
+    return f"In {day_index} days"
+
+
+_THUNDER_CODES = {95, 96, 99}
+_HAIL_THUNDER_CODES = {96, 99}
+_SNOW_ICE_CODES = {56, 57, 66, 67, 71, 73, 75, 77, 85, 86}
+
+
+def compute_early_warnings(
+    live_payload: dict[str, Any],
+    tsunami_feed: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Scan upcoming hourly/7d forecasts and active USGS seismic flags to alert before danger arrives.
+
+    Weather warnings provide genuine forward lead time (hours to days) from Open-Meteo NWP forecasts.
+    Earthquakes/tsunamis cannot be predicted before rupture; seismic proximity alerts trigger after USGS detection.
+    """
+    loc_name = live_payload.get("name") or "Selected Location"
+    lat = live_payload.get("latitude")
+    lon = live_payload.get("longitude")
+    hourly = live_payload.get("hourly_upcoming") or live_payload.get("hourly_24h") or []
+    daily = live_payload.get("api_forecast_7d") or []
+
+    alerts: list[dict[str, Any]] = []
+    seen_cats: set[str] = set()
+
+    def _add(
+        alert_id: str,
+        category: str,
+        severity: str,
+        icon: str,
+        title: str,
+        message: str,
+        lead_time_label: str,
+        onset_time: str,
+        sort_hours: int,
+        peak_value: str,
+        threshold: str,
+        recommended_action: str,
+        source: str,
+        kind: str = "forecast_precursor",
+    ) -> None:
+        alerts.append(
+            {
+                "id": alert_id,
+                "category": category,
+                "severity": severity,
+                "icon": icon,
+                "title": title,
+                "message": message,
+                "lead_time_label": lead_time_label,
+                "onset_time": onset_time,
+                "sort_hours": sort_hours,
+                "peak_value": peak_value,
+                "threshold": threshold,
+                "recommended_action": recommended_action,
+                "source": source,
+                "kind": kind,
+            }
+        )
+
+    # --- 1. Upcoming Hourly Pre-Danger Scan (0–48h) ---
+    if hourly:
+        # Helper to safely extract hours_ahead
+        def _hrs(idx: int, item: dict[str, Any]) -> int:
+            v = item.get("hours_ahead")
+            return int(v) if v is not None else idx
+
+        # 1a. Thunderstorm / Lightning
+        storm_hits = [(i, h) for i, h in enumerate(hourly) if h.get("weather_code") in _THUNDER_CODES]
+        if storm_hits:
+            i0, h0 = storm_hits[0]
+            has_hail = any(h.get("weather_code") in _HAIL_THUNDER_CODES for _, h in storm_hits)
+            hrs = _hrs(i0, h0)
+            sev = "High" if has_hail else "Moderate"
+            _add(
+                "hr_thunder",
+                "thunderstorm",
+                sev,
+                "⛈️",
+                "Thunderstorm & Hail Approaching" if has_hail else "Thunderstorm Window Ahead",
+                f"Lightning risk detected starting around {h0.get('full_time', h0.get('time', ''))[:16].replace('T', ' ')} local time.",
+                _lead_label_hours(hrs),
+                h0.get("full_time", h0.get("time", "")),
+                hrs,
+                "Hail/Thunder (WMO 96–99)" if has_hail else "Thunderstorm (WMO 95)",
+                "WMO 95 (Moderate) | 96/99 hail (High)",
+                "Move indoors away from tall trees/open water, unplug sensitive electronics, and monitor official local warnings.",
+                "Open-Meteo Hourly NWP",
+            )
+            seen_cats.add("thunderstorm")
+
+        # 1b. Heavy Rain / Flash-Flood Precursor
+        heavy_rain_hits = [(i, h) for i, h in enumerate(hourly) if (h.get("precipitation") or 0) >= 4.0]
+        if heavy_rain_hits:
+            i0, h0 = heavy_rain_hits[0]
+            peak_r = max((h.get("precipitation") or 0.0) for _, h in heavy_rain_hits)
+            hrs = _hrs(i0, h0)
+            sev = "High" if peak_r >= 10.0 else "Moderate"
+            _add(
+                "hr_heavy_rain",
+                "heavy_rain",
+                sev,
+                "🌧️",
+                "Intense Rainfall Expected" if sev == "High" else "Heavy Rain Onset Ahead",
+                f"Hourly rainfall reaches {peak_r:.1f} mm/h starting around {h0.get('time', 'soon')} local time.",
+                _lead_label_hours(hrs),
+                h0.get("full_time", h0.get("time", "")),
+                hrs,
+                f"{peak_r:.1f} mm/h peak",
+                "Moderate ≥ 4 mm/h | High ≥ 10 mm/h",
+                "Avoid low-lying roads and underpasses prone to waterlogging; clear roof/street drains before rain starts.",
+                "Open-Meteo Hourly NWP",
+            )
+            seen_cats.add("heavy_rain")
+
+        # 1c. Strong Wind / Gale Warning
+        wind_hits = [(i, h) for i, h in enumerate(hourly) if (h.get("wind_speed") or 0) >= 32.0]
+        if wind_hits:
+            i0, h0 = wind_hits[0]
+            peak_w = max((h.get("wind_speed") or 0.0) for _, h in wind_hits)
+            hrs = _hrs(i0, h0)
+            sev = "High" if peak_w >= 50.0 else "Moderate"
+            _add(
+                "hr_wind",
+                "strong_wind",
+                sev,
+                "💨",
+                "Gale / High-Wind Warning" if sev == "High" else "Strong Wind Gusts Ahead",
+                f"10m winds forecast to rise to {peak_w:.1f} km/h starting around {h0.get('time', 'soon')} local time.",
+                _lead_label_hours(hrs),
+                h0.get("full_time", h0.get("time", "")),
+                hrs,
+                f"{peak_w:.1f} km/h peak",
+                "Moderate ≥ 32 km/h | High ≥ 50 km/h",
+                "Secure loose outdoor objects, balconies, and temporary roofing; exercise caution for two-wheelers and marine travel.",
+                "Open-Meteo Hourly NWP",
+            )
+            seen_cats.add("strong_wind")
+
+        # 1d. Rapid Barometric Pressure Drop (Storm Precursor!)
+        max_drop_3h = 0.0
+        max_drop_6h = 0.0
+        drop_idx = 0
+        for i in range(len(hourly)):
+            p0 = hourly[i].get("pressure")
+            if p0 is None:
+                continue
+            h0_ahead = _hrs(i, hourly[i])
+            for j in range(i + 1, len(hourly)):
+                p1 = hourly[j].get("pressure")
+                if p1 is None:
+                    continue
+                dh = _hrs(j, hourly[j]) - h0_ahead
+                if dh > 6:
+                    break
+                drop = float(p0) - float(p1)
+                if 2 <= dh <= 3 and drop > max_drop_3h:
+                    max_drop_3h = drop
+                    drop_idx = i
+                if 4 <= dh <= 6 and drop > max_drop_6h:
+                    max_drop_6h = drop
+                    drop_idx = i
+        if max_drop_6h >= 6.0 or max_drop_3h >= 4.0:
+            hrs = _hrs(drop_idx, hourly[drop_idx])
+            sev = "High" if max_drop_6h >= 8.0 or max_drop_3h >= 5.5 else "Moderate"
+            val_str = f"-{max_drop_6h:.1f} hPa / 6h" if max_drop_6h >= 6.0 else f"-{max_drop_3h:.1f} hPa / 3h"
+            _add(
+                "hr_pressure_drop",
+                "pressure_drop",
+                sev,
+                "📉",
+                "Rapid Pressure Drop (Storm Precursor)",
+                f"Atmospheric pressure is forecast to fall sharply ({val_str}), which often precedes approaching squalls, fronts, or low-pressure systems.",
+                _lead_label_hours(hrs),
+                hourly[drop_idx].get("full_time", hourly[drop_idx].get("time", "")),
+                hrs,
+                val_str,
+                "Moderate ≥ 4 hPa/3h or 6 hPa/6h | High ≥ 5.5 hPa/3h or 8 hPa/6h",
+                "Watch live rain radar and official meteorological advisories over the next 6–12 hours.",
+                "Open-Meteo Hourly Pressure",
+            )
+            seen_cats.add("pressure_drop")
+
+        # 1e. Snow / Freezing Precip / Ice
+        snow_hits = [
+            (i, h)
+            for i, h in enumerate(hourly)
+            if (h.get("weather_code") in _SNOW_ICE_CODES)
+            or ((h.get("temperature") is not None and h["temperature"] <= 0.0) and (h.get("precipitation") or 0) >= 0.2)
+        ]
+        if snow_hits:
+            i0, h0 = snow_hits[0]
+            min_t = min((h.get("temperature") if h.get("temperature") is not None else 0.0) for _, h in snow_hits)
+            has_ice = any(h.get("weather_code") in {56, 57, 66, 67} for _, h in snow_hits)
+            hrs = _hrs(i0, h0)
+            sev = "High" if has_ice or min_t <= -3.0 else "Moderate"
+            _add(
+                "hr_snow_ice",
+                "snow_ice",
+                sev,
+                "❄️",
+                "Freezing Rain / Ice Risk Ahead" if has_ice else "Snowfall Window Approaching",
+                f"Snow or freezing precipitation forecast around {h0.get('time', 'soon')} (min {min_t:.1f}°C).",
+                _lead_label_hours(hrs),
+                h0.get("full_time", h0.get("time", "")),
+                hrs,
+                f"Min {min_t:.1f}°C · Ice/Snow",
+                "WMO 56/57/66/67/71–77/85/86 or ≤0°C + precip",
+                "Prepare for slippery roads, reduced visibility, and freezing surfaces before travel.",
+                "Open-Meteo Hourly NWP",
+            )
+            seen_cats.add("snow_ice")
+
+        # 1f. Extreme Heat (0–48h)
+        heat_hits = [(i, h) for i, h in enumerate(hourly) if h.get("temperature") is not None and h["temperature"] >= 35.0]
+        if heat_hits:
+            i0, h0 = heat_hits[0]
+            peak_t = max(float(h["temperature"]) for _, h in heat_hits)
+            hrs = _hrs(i0, h0)
+            sev = "High" if peak_t >= 40.0 else "Moderate"
+            _add(
+                "hr_heat",
+                "heatwave",
+                sev,
+                "🔥",
+                "Extreme Heat Onset" if sev == "High" else "High Heat Advisory Ahead",
+                f"Temperature crosses {h0['temperature']:.1f}°C around {h0.get('time', '')} and peaks near {peak_t:.1f}°C.",
+                _lead_label_hours(hrs),
+                h0.get("full_time", h0.get("time", "")),
+                hrs,
+                f"{peak_t:.1f}°C peak",
+                "Moderate ≥ 35°C | High ≥ 40°C",
+                "Schedule strenuous outdoor work before 10:00 or after 16:00, hydrate frequently, and check on vulnerable people.",
+                "Open-Meteo Hourly NWP",
+            )
+            seen_cats.add("heatwave")
+
+        # 1g. Sub-freezing Cold Snap (0–48h)
+        cold_hits = [(i, h) for i, h in enumerate(hourly) if h.get("temperature") is not None and h["temperature"] <= 2.0]
+        if cold_hits and "snow_ice" not in seen_cats:
+            i0, h0 = cold_hits[0]
+            min_t = min(float(h["temperature"]) for _, h in cold_hits)
+            hrs = _hrs(i0, h0)
+            sev = "High" if min_t <= -2.0 else "Moderate"
+            _add(
+                "hr_cold",
+                "cold_snap",
+                sev,
+                "🥶",
+                "Freeze / Frost Warning Ahead" if min_t <= 0.0 else "Sharp Cold Dip Ahead",
+                f"Air temperature drops to {min_t:.1f}°C starting around {h0.get('time', '')} local time.",
+                _lead_label_hours(hrs),
+                h0.get("full_time", h0.get("time", "")),
+                hrs,
+                f"{min_t:.1f}°C min",
+                "Moderate ≤ 2°C | High ≤ -2°C",
+                "Protect sensitive crops, exposed pipes, and pets; dress in layered warm clothing.",
+                "Open-Meteo Hourly NWP",
+            )
+            seen_cats.add("cold_snap")
+
+    # --- 2. Multi-Day Forecast Scan (Days 1–6 not already flagged) ---
+    for d_idx, d in enumerate(daily):
+        dt = d.get("date", "")
+        lead = _lead_label_days(d_idx)
+        sort_h = max(24, d_idx * 24)
+        if "thunderstorm" not in seen_cats and d.get("weather_code") in _THUNDER_CODES:
+            has_hail = d.get("weather_code") in _HAIL_THUNDER_CODES
+            _add(
+                f"day_thunder_{d_idx}",
+                "thunderstorm",
+                "High" if has_hail else "Moderate",
+                "⛈️",
+                f"Thunderstorm Forecast ({lead})",
+                f"Thunderstorm conditions expected on {dt}.",
+                lead,
+                dt,
+                sort_h,
+                d.get("condition", "Thunderstorm"),
+                "WMO 95–99",
+                "Plan indoor contingencies and re-check live radar as the day approaches.",
+                "Open-Meteo 7-Day NWP",
+            )
+            seen_cats.add("thunderstorm")
+        if "heavy_rain" not in seen_cats and (d.get("precipitation_sum") or 0) >= 20.0:
+            rain = float(d["precipitation_sum"])
+            sev = "High" if rain >= 50.0 else "Moderate"
+            _add(
+                f"day_rain_{d_idx}",
+                "heavy_rain",
+                sev,
+                "🌧️",
+                f"Heavy Rainfall Forecast ({lead})",
+                f"Daily rainfall forecast of {rain:.1f} mm on {dt}.",
+                lead,
+                dt,
+                sort_h,
+                f"{rain:.1f} mm/day",
+                "Moderate ≥ 20 mm/d | High ≥ 50 mm/d",
+                "Prepare drainage, protect flood-prone equipment, and check official alerts before travel.",
+                "Open-Meteo 7-Day NWP",
+            )
+            seen_cats.add("heavy_rain")
+        if "strong_wind" not in seen_cats and (d.get("wind_speed_max") or 0) >= 35.0:
+            w = float(d["wind_speed_max"])
+            sev = "High" if w >= 50.0 else "Moderate"
+            _add(
+                f"day_wind_{d_idx}",
+                "strong_wind",
+                sev,
+                "💨",
+                f"Strong Winds Forecast ({lead})",
+                f"Peak daily winds of {w:.1f} km/h forecast on {dt}.",
+                lead,
+                dt,
+                sort_h,
+                f"{w:.1f} km/h peak",
+                "Moderate ≥ 35 km/h | High ≥ 50 km/h",
+                "Secure loose outdoor structures and monitor wind advisories.",
+                "Open-Meteo 7-Day NWP",
+            )
+            seen_cats.add("strong_wind")
+        if "heatwave" not in seen_cats and d.get("temp_max") is not None and float(d["temp_max"]) >= 35.0:
+            tx = float(d["temp_max"])
+            sev = "High" if tx >= 40.0 else "Moderate"
+            _add(
+                f"day_heat_{d_idx}",
+                "heatwave",
+                sev,
+                "🔥",
+                f"Heatwave Risk ({lead})",
+                f"Forecast high reaches {tx:.1f}°C on {dt}.",
+                lead,
+                dt,
+                sort_h,
+                f"{tx:.1f}°C max",
+                "Moderate ≥ 35°C | High ≥ 40°C",
+                "Limit midday heat exposure and plan cooling/hydration measures.",
+                "Open-Meteo 7-Day NWP",
+            )
+            seen_cats.add("heatwave")
+        if "snow_ice" not in seen_cats and d.get("weather_code") in _SNOW_ICE_CODES:
+            raw_tn = d.get("temp_min")
+            tn_disp = f"{0.0 if abs(float(raw_tn)) < 0.05 else float(raw_tn):.1f}" if raw_tn is not None else "—"
+            _add(
+                f"day_snow_{d_idx}",
+                "snow_ice",
+                "Moderate",
+                "❄️",
+                f"Snow / Freezing Weather ({lead})",
+                f"{d.get('condition', 'Snow/Ice')} forecast on {dt} (low {tn_disp}°C).",
+                lead,
+                dt,
+                sort_h,
+                d.get("condition", "Snow/Ice"),
+                "WMO 56/57/66/67/71–77/85/86",
+                "Monitor road and heating readiness ahead of onset.",
+                "Open-Meteo 7-Day NWP",
+            )
+            seen_cats.add("snow_ice")
+        if "cold_snap" not in seen_cats and "snow_ice" not in seen_cats and d.get("temp_min") is not None and float(d["temp_min"]) <= 2.0:
+            tn = float(d["temp_min"])
+            _add(
+                f"day_cold_{d_idx}",
+                "cold_snap",
+                "High" if tn <= -2.0 else "Moderate",
+                "🥶",
+                f"Cold Snap / Frost Risk ({lead})",
+                f"Forecast overnight low drops to {tn:.1f}°C on {dt}.",
+                lead,
+                dt,
+                sort_h,
+                f"{tn:.1f}°C min",
+                "Moderate ≤ 2°C | High ≤ -2°C",
+                "Safeguard frost-sensitive crops and outdoor plumbing ahead of the drop.",
+                "Open-Meteo 7-Day NWP",
+            )
+            seen_cats.add("cold_snap")
+
+    # --- 3. Real-Time USGS Tsunami Proximity Watch (post-detection, never predictive) ---
+    proximity_events: list[dict[str, Any]] = []
+    if tsunami_feed and lat is not None and lon is not None:
+        for ev in tsunami_feed.get("tsunami_events") or []:
+            dist_km = _haversine_km(float(lat), float(lon), float(ev["latitude"]), float(ev["longitude"]))
+            enriched = {**ev, "distance_km": dist_km}
+            proximity_events.append(enriched)
+            if dist_km <= 2500.0:
+                _add(
+                    f"tsu_near_{ev.get('id', dist_km)}",
+                    "tsunami_proximity",
+                    "High",
+                    "🌊",
+                    f"Tsunami-Flagged Quake ({int(dist_km):,} km away)",
+                    f"USGS flagged M{ev.get('magnitude')} — {ev.get('place')} (detected {(ev.get('time_utc') or '')[:16].replace('T', ' ')} UTC). Check official coastal bulletins immediately.",
+                    "Post-event Watch",
+                    ev.get("time_utc", ""),
+                    0,
+                    f"M{ev.get('magnitude')} · {int(dist_km):,} km",
+                    "Active USGS tsunami flag within 2,500 km",
+                    "Follow official evacuation orders from INCOIS (India), NOAA (Pacific), or your national coastal authority — never rely on a web dashboard alone.",
+                    "USGS Earthquake Hazards Feed",
+                    kind="seismic_proximity",
+                )
+            elif dist_km <= 5500.0:
+                _add(
+                    f"tsu_reg_{ev.get('id', dist_km)}",
+                    "tsunami_proximity",
+                    "Moderate",
+                    "🌊",
+                    f"Regional Tsunami-Flagged Event ({int(dist_km):,} km away)",
+                    f"USGS flagged M{ev.get('magnitude')} — {ev.get('place')} within regional ocean-basin range.",
+                    "Regional Monitor",
+                    ev.get("time_utc", ""),
+                    12,
+                    f"M{ev.get('magnitude')} · {int(dist_km):,} km",
+                    "Active USGS tsunami flag (2,500–5,500 km)",
+                    "Monitor official NOAA/INCOIS advisories for any basin-wide bulletins if you are near the coast.",
+                    "USGS Earthquake Hazards Feed",
+                    kind="seismic_proximity",
+                )
+        proximity_events.sort(key=lambda x: x["distance_km"])
+
+    sev_rank = {"High": 0, "Moderate": 1, "Low": 2}
+    alerts.sort(key=lambda a: (sev_rank.get(a["severity"], 3), a["sort_hours"]))
+
+    high_count = sum(1 for a in alerts if a["severity"] == "High")
+    mod_count = sum(1 for a in alerts if a["severity"] == "Moderate")
+    status = "High" if high_count > 0 else ("Moderate" if mod_count > 0 else "Clear")
+
+    return {
+        "location_name": loc_name,
+        "latitude": lat,
+        "longitude": lon,
+        "status": status,
+        "alert_count": len(alerts),
+        "high_count": high_count,
+        "moderate_count": mod_count,
+        "alerts": alerts,
+        "proximity_events": proximity_events,
+        "scientific_note": (
+            "Weather pre-danger alerts use upcoming Open-Meteo hourly & 7-day forecasts (real forward lead time in hours/days). "
+            "Earthquakes cannot be predicted before rupture — tsunami watches activate after official USGS seismic detection. "
+            "Always follow official authorities (IMD, INCOIS, NOAA) for civil emergencies."
+        ),
+        "official_sources": [
+            {"name": "India Meteorological Department (IMD)", "url": "https://mausam.imd.gov.in/"},
+            {"name": "INCOIS Tsunami Center (India)", "url": "https://tsunami.incois.gov.in/"},
+            {"name": "NOAA Tsunami Warning Center", "url": "https://www.tsunami.gov/"},
+            {"name": "WMO Severe Weather Centre", "url": "https://severeweather.wmo.int/"},
+        ],
+    }
+
