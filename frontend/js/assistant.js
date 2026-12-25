@@ -248,8 +248,9 @@ const NexusAssistant = {
           chartHtml = `<div class="chat-mini-chart" id="${chartId}"></div>`;
           chartsToDraw.push({ id: chartId, data: meta.chart });
         }
+        const freshPart = meta.freshness_label ? ` · ${escapeHtml(meta.freshness_label)}` : "";
         const sourceHtml = meta.data_source
-          ? `<div class="chat-meta">Source: ${escapeHtml(meta.data_source)}${meta.limitations ? " · " + escapeHtml(meta.limitations) : ""}</div>`
+          ? `<div class="chat-meta">Source: ${escapeHtml(meta.data_source)}${freshPart}${meta.limitations ? " · " + escapeHtml(meta.limitations) : ""}</div>`
           : "";
         return `<div class="chat-msg ${m.role === "user" ? "user" : "assistant"}">${this.formatMarkdownLight(m.content)}${cardsHtml}${chartHtml}${sourceHtml}</div>`;
       }).join("");
@@ -281,6 +282,8 @@ const NexusAssistant = {
           chart: res.chart,
           suggestions: res.suggestions,
           data_source: res.data_source,
+          freshness_label: res.freshness_label,
+          fetched_at: res.fetched_at,
           limitations: res.limitations,
         },
       });
@@ -291,7 +294,7 @@ const NexusAssistant = {
         }
       }
       this.renderAll();
-      this.setStatus(`Grounded reply (${res.intent}) · ${this.getLang()}`);
+      this.setStatus(`Grounded reply (${res.intent})${res.freshness_label ? " · " + res.freshness_label : ""}`);
       const ctxCityEl = document.getElementById("asstCtxCity");
       const ctxIntentEl = document.getElementById("asstCtxIntent");
       if (ctxCityEl && res.context?.active_city) ctxCityEl.textContent = res.context.active_city;

@@ -42,9 +42,10 @@ CURATED_CITIES: list[dict[str, Any]] = [
     {"name": "Dubai", "country": "United Arab Emirates", "admin1": "Dubai", "continent": "Asia", "latitude": 25.2048, "longitude": 55.2708, "timezone": "Asia/Dubai"},
     {"name": "Singapore", "country": "Singapore", "admin1": "Central", "continent": "Asia", "latitude": 1.3521, "longitude": 103.8198, "timezone": "Asia/Singapore"},
     {"name": "New Delhi", "country": "India", "admin1": "Delhi", "continent": "Asia", "latitude": 28.6139, "longitude": 77.2090, "timezone": "Asia/Kolkata"},
-    {"name": "Chennai", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 13.0827, "longitude": 80.2707, "timezone": "Asia/Kolkata"},
+    {"name": "Chennai", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 13.0827, "longitude": 80.2707, "timezone": "Asia/Kolkata", "also_known_as": "Madras"},
     {"name": "Karur", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.9601, "longitude": 78.0766, "timezone": "Asia/Kolkata"},
-    {"name": "Coimbatore", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.0168, "longitude": 76.9558, "timezone": "Asia/Kolkata"},
+    {"name": "Coimbatore", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.0168, "longitude": 76.9558, "timezone": "Asia/Kolkata", "also_known_as": "Kovai"},
+    {"name": "Ooty", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.4102, "longitude": 76.6950, "timezone": "Asia/Kolkata", "also_known_as": "Udhagamandalam"},
     # Europe
     {"name": "London", "country": "United Kingdom", "admin1": "England", "continent": "Europe", "latitude": 51.5074, "longitude": -0.1278, "timezone": "Europe/London"},
     {"name": "Paris", "country": "France", "admin1": "Île-de-France", "continent": "Europe", "latitude": 48.8566, "longitude": 2.3522, "timezone": "Europe/Paris"},
@@ -63,6 +64,134 @@ CURATED_CITIES: list[dict[str, Any]] = [
     # Antarctica
     {"name": "McMurdo Station", "country": "Antarctica", "admin1": "Ross Island", "continent": "Antarctica", "latitude": -77.8419, "longitude": 166.6863, "timezone": "Antarctica/McMurdo"},
 ]
+
+# Known city/regional aliases (English, alternate spellings, and Tamil script)
+EXTRA_LOCATIONS: list[dict[str, Any]] = [
+    {"name": "Bengaluru", "country": "India", "admin1": "Karnataka", "continent": "Asia", "latitude": 12.9716, "longitude": 77.5946, "timezone": "Asia/Kolkata", "also_known_as": "Bangalore"},
+    {"name": "Kodaikanal", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.2381, "longitude": 77.4892, "timezone": "Asia/Kolkata", "also_known_as": "Kodai"},
+    {"name": "Madurai", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 9.9252, "longitude": 78.1198, "timezone": "Asia/Kolkata"},
+    {"name": "Tiruchirappalli", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.7905, "longitude": 78.7047, "timezone": "Asia/Kolkata", "also_known_as": "Trichy"},
+    {"name": "Salem", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.6643, "longitude": 78.1460, "timezone": "Asia/Kolkata"},
+    {"name": "Erode", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.3410, "longitude": 77.7172, "timezone": "Asia/Kolkata"},
+    {"name": "Thanjavur", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.7870, "longitude": 79.1378, "timezone": "Asia/Kolkata", "also_known_as": "Tanjore"},
+    {"name": "Kanyakumari", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 8.0883, "longitude": 77.5385, "timezone": "Asia/Kolkata", "also_known_as": "Kanniyakumari"},
+    {"name": "Puducherry", "country": "India", "admin1": "Puducherry", "continent": "Asia", "latitude": 11.9416, "longitude": 79.8083, "timezone": "Asia/Kolkata", "also_known_as": "Pondicherry"},
+    {"name": "Kolkata", "country": "India", "admin1": "West Bengal", "continent": "Asia", "latitude": 22.5726, "longitude": 88.3639, "timezone": "Asia/Kolkata", "also_known_as": "Calcutta"},
+    {"name": "Thiruvananthapuram", "country": "India", "admin1": "Kerala", "continent": "Asia", "latitude": 8.5241, "longitude": 76.9366, "timezone": "Asia/Kolkata", "also_known_as": "Trivandrum"},
+]
+
+KNOWN_LOCATION_INDEX: dict[str, dict[str, Any]] = {
+    c["name"].lower(): c for c in (*CURATED_CITIES, *EXTRA_LOCATIONS)
+}
+
+LOCATION_ALIASES: dict[str, str] = {
+    "ooty": "Ooty",
+    "udhagamandalam": "Ooty",
+    "udhagamadalam": "Ooty",
+    "udhagamadalm": "Ooty",
+    "udagamandalam": "Ooty",
+    "udagamadalam": "Ooty",
+    "ootacamund": "Ooty",
+    "ஊட்டி": "Ooty",
+    "உதகமண்டலம்": "Ooty",
+    "உதகை": "Ooty",
+    "karur": "Karur",
+    "கரூர்": "Karur",
+    "chennai": "Chennai",
+    "madras": "Chennai",
+    "சென்னை": "Chennai",
+    "coimbatore": "Coimbatore",
+    "kovai": "Coimbatore",
+    "கோயம்புத்தூர்": "Coimbatore",
+    "கோவை": "Coimbatore",
+    "bengaluru": "Bengaluru",
+    "bangalore": "Bengaluru",
+    "பெங்களூர்": "Bengaluru",
+    "kodaikanal": "Kodaikanal",
+    "kodai": "Kodaikanal",
+    "கொடைக்கானல்": "Kodaikanal",
+    "madurai": "Madurai",
+    "மதுரை": "Madurai",
+    "tiruchirappalli": "Tiruchirappalli",
+    "tiruchirapalli": "Tiruchirappalli",
+    "trichy": "Tiruchirappalli",
+    "திருச்சி": "Tiruchirappalli",
+    "salem": "Salem",
+    "சேலம்": "Salem",
+    "erode": "Erode",
+    "ஈரோடு": "Erode",
+    "thanjavur": "Thanjavur",
+    "tanjore": "Thanjavur",
+    "தஞ்சாவூர்": "Thanjavur",
+    "kanyakumari": "Kanyakumari",
+    "kanniyakumari": "Kanyakumari",
+    "கன்னியாகுமரி": "Kanyakumari",
+    "puducherry": "Puducherry",
+    "pondicherry": "Puducherry",
+    "புதுச்சேரி": "Puducherry",
+    "kolkata": "Kolkata",
+    "calcutta": "Kolkata",
+    "கொல்கத்தா": "Kolkata",
+    "thiruvananthapuram": "Thiruvananthapuram",
+    "trivandrum": "Thiruvananthapuram",
+    "திருவனந்தபுரம்": "Thiruvananthapuram",
+    "mumbai": "Mumbai",
+    "bombay": "Mumbai",
+    "மும்பை": "Mumbai",
+    "new delhi": "New Delhi",
+    "delhi": "New Delhi",
+    "டெல்லி": "New Delhi",
+    "dubai": "Dubai",
+    "துபாய்": "Dubai",
+    "singapore": "Singapore",
+    "சிங்கப்பூர்": "Singapore",
+    "tokyo": "Tokyo",
+    "டோக்கியோ": "Tokyo",
+    "london": "London",
+    "லண்டன்": "London",
+    "paris": "Paris",
+    "reykjavik": "Reykjavik",
+    "new york": "New York",
+    "nyc": "New York",
+    "toronto": "Toronto",
+    "sao paulo": "São Paulo",
+    "são paulo": "São Paulo",
+    "buenos aires": "Buenos Aires",
+    "cairo": "Cairo",
+    "cape town": "Cape Town",
+    "sydney": "Sydney",
+    "mcmurdo station": "McMurdo Station",
+    "mcmurdo": "McMurdo Station",
+    "antarctica": "McMurdo Station",
+}
+
+
+def resolve_known_location(name_or_alias: str) -> Optional[dict[str, Any]]:
+    """Resolve a city name, spelling variant, or Tamil alias to a known location dict."""
+    key = (name_or_alias or "").strip().lower()
+    if not key:
+        return None
+    canonical = LOCATION_ALIASES.get(key)
+    if canonical and canonical.lower() in KNOWN_LOCATION_INDEX:
+        return dict(KNOWN_LOCATION_INDEX[canonical.lower()])
+    if key in KNOWN_LOCATION_INDEX:
+        return dict(KNOWN_LOCATION_INDEX[key])
+    return None
+
+
+def format_freshness_label(cached: bool, age_seconds: Optional[int] = 0) -> str:
+    """Human-readable data freshness label for UI and assistant responses."""
+    if not cached:
+        return "Live · just fetched"
+    age = max(0, int(age_seconds or 0))
+    if age < 60:
+        return f"Cached · {age}s ago"
+    mins = age // 60
+    if mins < 60:
+        return f"Cached · {mins}m ago"
+    hours = mins // 60
+    return f"Cached · {hours}h ago"
+
 
 WMO_CODES: dict[int, tuple[str, str]] = {
     0: ("Clear sky", "sun"),
@@ -129,26 +258,56 @@ async def search_locations(query: str, count: int = 8) -> list[dict[str, Any]]:
     if len(q) < 2:
         return CURATED_CITIES[:count]
 
-    params = {"name": q, "count": count, "language": "en", "format": "json"}
-    async with httpx.AsyncClient(timeout=config.API_TIMEOUT_SECONDS) as client:
-        resp = await client.get(GEOCODING_URL, params=params)
-        resp.raise_for_status()
-        data = resp.json()
+    results: list[dict[str, Any]] = []
+    seen_coords: set[tuple[float, float]] = set()
 
-    results = []
-    for item in data.get("results", []):
-        results.append(
-            {
-                "name": item.get("name", q),
-                "country": item.get("country", ""),
-                "admin1": item.get("admin1", ""),
-                "latitude": float(item["latitude"]),
-                "longitude": float(item["longitude"]),
-                "timezone": item.get("timezone", "auto"),
-                "population": item.get("population"),
-            }
-        )
-    return results
+    # Fast exact/alias match (e.g. Ooty <-> Udhagamandalam / Udhagamadalm / ஊட்டி)
+    alias_hit = resolve_known_location(q)
+    if alias_hit:
+        results.append({**alias_hit, "population": None})
+        seen_coords.add((round(alias_hit["latitude"], 2), round(alias_hit["longitude"], 2)))
+    else:
+        q_low = q.lower()
+        for alias, canonical in LOCATION_ALIASES.items():
+            if len(q_low) >= 3 and (q_low in alias or alias.startswith(q_low)):
+                hit = resolve_known_location(canonical)
+                if hit:
+                    ck = (round(hit["latitude"], 2), round(hit["longitude"], 2))
+                    if ck not in seen_coords:
+                        results.append({**hit, "population": None})
+                        seen_coords.add(ck)
+
+    try:
+        params = {"name": q, "count": count, "language": "en", "format": "json"}
+        async with httpx.AsyncClient(timeout=config.API_TIMEOUT_SECONDS) as client:
+            resp = await client.get(GEOCODING_URL, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+
+        for item in data.get("results", []):
+            lat = float(item["latitude"])
+            lon = float(item["longitude"])
+            ck = (round(lat, 2), round(lon, 2))
+            if ck in seen_coords:
+                continue
+            seen_coords.add(ck)
+            known = resolve_known_location(item.get("name", ""))
+            results.append(
+                {
+                    "name": item.get("name", q),
+                    "country": item.get("country", ""),
+                    "admin1": item.get("admin1", ""),
+                    "also_known_as": known.get("also_known_as") if known else None,
+                    "latitude": lat,
+                    "longitude": lon,
+                    "timezone": item.get("timezone", "auto"),
+                    "population": item.get("population"),
+                }
+            )
+    except Exception:
+        if not results:
+            raise
+    return results[:count]
 
 
 async def fetch_live_weather(
@@ -160,10 +319,21 @@ async def fetch_live_weather(
 ) -> dict[str, Any]:
     """Fetch current weather + 7-day NWP reference forecast (incl. sunrise/sunset) from Open-Meteo."""
     loc_key = db.make_location_key(latitude, longitude)
+    try:
+        settings = db.get_system_settings()
+        ttl = int(settings.get("live_cache_ttl_seconds") or config.LIVE_CACHE_TTL_SECONDS)
+    except Exception:
+        ttl = config.LIVE_CACHE_TTL_SECONDS
     if not force_refresh:
-        cached = db.get_cached_live(loc_key, max_age_seconds=config.LIVE_CACHE_TTL_SECONDS)
+        cached = db.get_cached_live(loc_key, max_age_seconds=ttl)
         if cached:
+            age = int(cached.get("cache_age_seconds") or 0)
             cached["cached"] = True
+            cached["cache_age_seconds"] = age
+            cached["freshness_label"] = format_freshness_label(True, age)
+            known = resolve_known_location(cached.get("name", name))
+            if known and known.get("also_known_as") and not cached.get("also_known_as"):
+                cached["also_known_as"] = known["also_known_as"]
             return cached
 
     params = {
@@ -257,18 +427,23 @@ async def fetch_live_weather(
 
     tz_name = raw.get("timezone", "UTC")
     today_f = daily_forecast[0] if daily_forecast else {}
-    db.upsert_location(name=name, latitude=latitude, longitude=longitude, country=country, tz=tz_name)
+    known = resolve_known_location(name)
+    canonical_name = known["name"] if known else name
+    db.upsert_location(name=canonical_name, latitude=latitude, longitude=longitude, country=country or (known.get("country", "") if known else ""), tz=tz_name)
 
     payload = {
         "location_key": loc_key,
-        "name": name,
-        "country": country,
+        "name": canonical_name,
+        "also_known_as": known.get("also_known_as") if known else None,
+        "country": country or (known.get("country", "") if known else ""),
         "latitude": round(latitude, 4),
         "longitude": round(longitude, 4),
         "timezone": tz_name,
         "source": "Open-Meteo Forecast API (NWP Reference)",
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "cached": False,
+        "cache_age_seconds": 0,
+        "freshness_label": format_freshness_label(False, 0),
         "current": {
             "time": cur.get("time"),
             "temperature": cur.get("temperature_2m"),

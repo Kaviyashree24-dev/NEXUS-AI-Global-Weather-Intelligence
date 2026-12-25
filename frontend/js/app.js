@@ -188,6 +188,7 @@ function updateActiveCityUI() {
 async function selectCity(city, flyMap = true) {
   state.activeCity = {
     name: city.name, country: city.country || "", admin1: city.admin1 || "",
+    also_known_as: city.also_known_as || "",
     latitude: Number(city.latitude), longitude: Number(city.longitude),
   };
   state.loadedForCity = {};
@@ -257,9 +258,14 @@ async function loadDashboard(force = false) {
   }
 
   const cur = liveData.current;
+  const aka = liveData.also_known_as || state.activeCity.also_known_as;
+  const dispName = aka && !state.activeCity.name.toLowerCase().includes(aka.toLowerCase())
+    ? `${state.activeCity.name} (${aka})`
+    : state.activeCity.name;
+  document.getElementById("liveCardTitle").textContent = `${dispName}${state.activeCity.country ? ", " + state.activeCity.country : ""}`;
   document.getElementById("kpiActiveTemp").textContent = cur.temperature != null ? `${cur.temperature.toFixed(1)}°C` : "—";
   document.getElementById("kpiActiveMeta").textContent = `${cur.condition} • RH ${cur.humidity ?? "—"}%`;
-  document.getElementById("liveCardSource").textContent = liveData.cached ? "Open-Meteo Live (SQLite cached)" : "Open-Meteo Live Observation";
+  document.getElementById("liveCardSource").textContent = `Open-Meteo · ${liveData.freshness_label || (liveData.cached ? "Cached snapshot" : "Live observation")}`;
   document.getElementById("liveCardTime").textContent = cur.time ? cur.time.replace("T", " ").slice(5, 16) : "Live";
   document.getElementById("liveHeroTemp").textContent = cur.temperature != null ? `${cur.temperature.toFixed(1)}°C` : "—";
   document.getElementById("liveHeroCond").textContent = cur.condition || "—";
@@ -729,7 +735,7 @@ function setupSearch() {
       try {
         const res = await NexusAPI.searchCities(q);
         dropdown.innerHTML = res.results.length
-          ? res.results.map((r, i) => `<button type="button" class="search-option" data-idx="${i}"><strong>${escapeHtml(r.name)}</strong><span>${escapeHtml([r.admin1, r.country].filter(Boolean).join(", "))} · ${formatCoords(r.latitude, r.longitude)}</span></button>`).join("")
+          ? res.results.map((r, i) => `<button type="button" class="search-option" data-idx="${i}"><strong>${escapeHtml(r.name)}${r.also_known_as ? ` <small class="muted">(${escapeHtml(r.also_known_as)})</small>` : ""}</strong><span>${escapeHtml([r.admin1, r.country].filter(Boolean).join(", "))} · ${formatCoords(r.latitude, r.longitude)}</span></button>`).join("")
           : `<div class="search-option"><span class="muted">No matching locations</span></div>`;
         dropdown.querySelectorAll("[data-idx]").forEach((opt) => opt.onclick = () => {
           input.value = ""; dropdown.classList.add("hidden"); selectCity(res.results[Number(opt.dataset.idx)], true);

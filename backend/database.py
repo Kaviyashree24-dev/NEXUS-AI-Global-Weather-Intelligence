@@ -263,11 +263,55 @@ def get_cached_live(location_key: str, max_age_seconds: int = 900) -> Optional[d
         fetched = datetime.fromisoformat(row["fetched_at"])
         if fetched.tzinfo is None:
             fetched = fetched.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - fetched).total_seconds() <= max_age_seconds:
-            return json.loads(row["payload_json"])
+        age = max(0, int((datetime.now(timezone.utc) - fetched).total_seconds()))
+        if age <= max_age_seconds:
+            payload = json.loads(row["payload_json"])
+            payload["cache_age_seconds"] = age
+            return payload
     except Exception:
         return None
     return None
+
+
+def list_recent_live_snapshots(limit: int = 6) -> list[dict[str, Any]]:
+    """Return the most recently fetched live weather snapshots from SQLite live_cache."""
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT location_key, payload_json, fetched_at FROM live_cache ORDER BY fetched_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        finally:
+            conn.close()
+    items: list[dict[str, Any]] = []
+    now = datetime.now(timezone.utc)
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"])
+            fetched = datetime.fromisoformat(row["fetched_at"])
+            if fetched.tzinfo is None:
+                fetched = fetched.replace(tzinfo=timezone.utc)
+            age = max(0, int((now - fetched).total_seconds()))
+            cur = payload.get("current", {})
+            items.append(
+                {
+                    "location_key": row["location_key"],
+                    "name": payload.get("name", "Unknown"),
+                    "country": payload.get("country", ""),
+                    "latitude": payload.get("latitude"),
+                    "longitude": payload.get("longitude"),
+                    "temperature": cur.get("temperature"),
+                    "humidity": cur.get("humidity"),
+                    "condition": cur.get("condition", ""),
+                    "observed_at": cur.get("time"),
+                    "fetched_at": row["fetched_at"],
+                    "age_seconds": age,
+                }
+            )
+        except Exception:
+            continue
+    return items
 
 
 def set_cached_live(location_key: str, payload: dict[str, Any]) -> None:

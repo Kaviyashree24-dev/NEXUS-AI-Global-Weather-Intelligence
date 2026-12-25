@@ -69,8 +69,8 @@ Key endpoints:
 
 ## 4. Worldwide Coverage (All 7 Continents)
 
-Pre-configured stations span **19 global cities across all 7 continents** — plus **open search** and **click-anywhere on the Leaflet map** for any latitude/longitude on Earth:
-- **Asia:** Tokyo, Mumbai, Dubai, Singapore, New Delhi, Chennai, Karur, Coimbatore
+Pre-configured stations span **20 global cities across all 7 continents** — plus **open search** (with alias support including `Ooty ↔ Udhagamandalam`) and **click-anywhere on the Leaflet map** for any latitude/longitude on Earth:
+- **Asia:** Tokyo, Mumbai, Dubai, Singapore, New Delhi, Chennai, Karur, Coimbatore, Ooty (Udhagamandalam)
 - **Europe:** London, Paris, Reykjavik
 - **North America:** New York, Toronto
 - **South America:** São Paulo, Buenos Aires

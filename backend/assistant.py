@@ -17,40 +17,8 @@ from typing import Any, Optional
 
 from . import analytics, config, database as db, ml_engine, weather_client
 
-# Fast lookup aliases for popular cities (English + Tamil script)
-CITY_ALIASES: dict[str, str] = {
-    "karur": "Karur",
-    "கரூர்": "Karur",
-    "chennai": "Chennai",
-    "madras": "Chennai",
-    "சென்னை": "Chennai",
-    "coimbatore": "Coimbatore",
-    "kovai": "Coimbatore",
-    "கோயம்புத்தூர்": "Coimbatore",
-    "கோவை": "Coimbatore",
-    "bengaluru": "Bengaluru",
-    "bangalore": "Bengaluru",
-    "பெங்களூர்": "Bengaluru",
-    "mumbai": "Mumbai",
-    "bombay": "Mumbai",
-    "மும்பை": "Mumbai",
-    "new delhi": "New Delhi",
-    "delhi": "New Delhi",
-    "டெல்லி": "New Delhi",
-    "london": "London",
-    "லண்டன்": "London",
-    "new york": "New York",
-    "nyc": "New York",
-    "tokyo": "Tokyo",
-    "டோக்கியோ": "Tokyo",
-    "singapore": "Singapore",
-    "சிங்கப்பூர்": "Singapore",
-    "sydney": "Sydney",
-    "cairo": "Cairo",
-    "sao paulo": "São Paulo",
-    "são paulo": "São Paulo",
-    "reykjavik": "Reykjavik",
-}
+# Single source of truth for city/regional aliases (English, alternate spellings, Tamil script)
+CITY_ALIASES: dict[str, str] = weather_client.LOCATION_ALIASES
 
 _STOP_PHRASES = (
     "predict", "forecast", "weather", "temperature", "temp", "rainfall", "rain",
@@ -60,21 +28,36 @@ _STOP_PHRASES = (
     "why", "how", "what", "is", "the", "in", "at", "for", "of", "tomorrow",
     "today", "next", "days", "week", "it", "there", "this", "that", "model",
     "accuracy", "tell", "me", "show", "about", "current", "now", "give", "please",
+    "recent", "latest", "fresh", "refresh", "update", "updated", "data", "live",
+    "searches", "predictions", "activity", "history", "also", "called",
     "வானிலை", "மழை", "வெப்பநிலை", "ஒப்பிடு", "முன்னறிவிப்பு", "காலநிலை", "விளக்கு",
+    "சமீபத்திய", "புதிய", "தற்போதைய",
 )
 
 
 def _curated_by_name(name: str) -> Optional[dict[str, Any]]:
-    low = name.lower()
-    for c in weather_client.CURATED_CITIES:
-        if c["name"].lower() == low:
-            return c
-    return None
+    return weather_client.resolve_known_location(name)
+
+
+def _display_city_name(city: dict[str, Any]) -> str:
+    """Include official alias when helpful (e.g. 'Ooty (Udhagamandalam)')."""
+    name = city.get("name", "Selected Location")
+    aka = city.get("also_known_as")
+    if aka and aka.lower() not in name.lower():
+        return f"{name} ({aka})"
+    return name
+
+
+def _wants_refresh(text: str) -> bool:
+    low = text.lower()
+    return any(k in low for k in ("refresh", "fresh ", "latest", "updated", "right now", "live now", "force update", "புதிய"))
 
 
 def _detect_intent(text: str) -> str:
     low = text.lower()
 
+    if any(k in low for k in ("recent data", "recent update", "recent weather", "recent search", "recent prediction", "recent activity", "latest data", "latest update", "what did i search", "show recent", "சமீபத்திய")):
+        return "recent_data"
     if any(k in low for k in ("explain", "why", "feature", "rmse", "mae", "r2", "r²", "accuracy", "difference", "reason", "விளக்கு", "ஏன்", "வேறுபாடு")):
         return "explain"
     if any(k in low for k in ("compare", " vs ", "versus", "better", "hotter", "wetter", "ஒப்பிடு")):
@@ -108,14 +91,14 @@ async def _extract_cities(text: str) -> list[dict[str, Any]]:
             found.append({"name": f"Coord ({lat:.2f}, {lon:.2f})", "country": "Custom", "latitude": lat, "longitude": lon})
             return found
 
-    # 2. Check curated aliases in order of appearance
-    hits = []
+    # 2. Check known aliases in order of appearance (prefer longer alias matches on overlap)
+    hits: list[tuple[int, int, str]] = []
     for alias, canonical in CITY_ALIASES.items():
         pos = low.find(alias)
         if pos != -1:
-            hits.append((pos, canonical))
-    hits.sort(key=lambda x: x[0])
-    for _, canonical in hits:
+            hits.append((pos, -len(alias), canonical))
+    hits.sort(key=lambda x: (x[0], x[1]))
+    for _, _, canonical in hits:
         if canonical.lower() in seen:
             continue
         city = _curated_by_name(canonical)
@@ -126,19 +109,21 @@ async def _extract_cities(text: str) -> list[dict[str, Any]]:
     if found:
         return found[:3]
 
-    # 3. Fallback: extract candidate location phrase after "in / for / at / with" and geocode
+    # 3. Fallback: extract candidate after preposition OR standalone location phrase and geocode
     prep = re.search(r"(?:\bin\b|\bfor\b|\bat\b|\bwith\b|\babout\b)\s+([a-zA-Z][a-zA-Z\s-]{2,28})", text, re.IGNORECASE)
-    if prep:
-        candidate = prep.group(1).strip(" ?.,!")
-        words = [w for w in candidate.split() if w.lower() not in _STOP_PHRASES]
-        clean_q = " ".join(words[:3]).strip()
-        if len(clean_q) >= 3:
-            try:
-                results = await weather_client.search_locations(clean_q, count=1)
-                if results:
-                    return [results[0]]
-            except Exception:
-                pass
+    raw_candidate = prep.group(1).strip(" ?.,!") if prep else text.strip(" ?.,!")
+    words = [w for w in re.split(r"[\s,]+", raw_candidate) if w.lower() not in _STOP_PHRASES and len(w) >= 2]
+    clean_q = " ".join(words[:3]).strip()
+    if len(clean_q) >= 3:
+        alias_hit = weather_client.resolve_known_location(clean_q)
+        if alias_hit:
+            return [alias_hit]
+        try:
+            results = await weather_client.search_locations(clean_q, count=1)
+            if results:
+                return [results[0]]
+        except Exception:
+            pass
     return []
 
 
@@ -165,12 +150,30 @@ async def handle_chat(
 
     is_ta = language.startswith("ta") or any("\u0b80" <= ch <= "\u0bff" for ch in text)
     intent = _detect_intent(text)
+    force_refresh = _wants_refresh(text)
     prev_ctx = _load_last_context(session_id)
     extracted = await _extract_cities(text)
 
     # Resolve primary city using extracted -> previous context -> active dashboard city -> Karur
     fallback_city = prev_ctx.get("last_city") or active_city or _curated_by_name("Karur")
     city = extracted[0] if extracted else fallback_city
+    if city:
+        known_city = weather_client.resolve_known_location(city.get("name", ""))
+        if known_city and known_city.get("also_known_as") and not city.get("also_known_as"):
+            city = {**city, "also_known_as": known_city["also_known_as"]}
+    city_label = _display_city_name(city)
+
+    if user_id and extracted:
+        try:
+            db.record_recent_search(
+                user_id,
+                city["name"],
+                float(city["latitude"]),
+                float(city["longitude"]),
+                city.get("country", ""),
+            )
+        except Exception:
+            pass
 
     db.save_assistant_message(session_id, "user", text, intent=intent, user_id=user_id)
 
@@ -178,22 +181,77 @@ async def handle_chat(
     chart: Optional[dict[str, Any]] = None
     suggestions: list[str] = []
     data_source = "Open-Meteo API & NEXUS AI ML Engine"
+    freshness_label = ""
+    fetched_at = ""
     limitations = ""
     new_ctx: dict[str, Any] = {**prev_ctx, "last_city": city, "last_intent": intent}
 
     try:
         if intent == "greeting":
             reply = (
-                "வணக்கம்! நான் **NEXUS AI Assistant**. நேரடி வானிலை, 7-நாள் ML முன்னறிவிப்பு, மழை கணிப்பு, காலநிலை அசாதாரணங்கள், மற்றும் நகர ஒப்பீடுகளை என்னிடம் கேட்கலாம்."
+                "வணக்கம்! நான் **NEXUS AI Assistant**. நேரடி வானிலை, 7-நாள் ML முன்னறிவிப்பு, மழை கணிப்பு, சமீபத்திய தரவு, மற்றும் நகர ஒப்பீடுகளை என்னிடம் கேட்கலாம்."
                 if is_ta
-                else "Hello! I am **NEXUS AI Assistant**. I query live Open-Meteo weather data, trained ML forecasting models, historical climate analytics, anomaly detection, and multi-city comparisons directly."
+                else "Hello! I am **NEXUS AI Assistant**. I query live Open-Meteo weather data, trained ML forecasting models, historical climate analytics, anomaly detection, multi-city comparisons, and recent SQLite snapshots directly. You can also ask using alternate names like **Ooty / Udhagamandalam**, **Chennai / Madras**, or **Bengaluru / Bangalore**."
             )
             speak_text = reply.replace("**", "")
             suggestions = [
-                "What is the weather in Karur?",
-                "Predict temperature in Chennai",
+                "Weather in Ooty (Udhagamandalam)",
+                "Show recent data",
                 "Predict rainfall in Karur",
                 "Compare Karur and Coimbatore",
+            ]
+
+        elif intent == "recent_data":
+            snapshots = db.list_recent_live_snapshots(limit=5)
+            recent_runs = db.get_recent_model_runs(limit=4)
+            recent_searches = db.list_recent_searches(user_id, limit=5) if user_id else []
+
+            lines = [
+                "**சமீபத்திய NEXUS AI தரவு சுருக்கம் (SQLite)**" if is_ta else "**Most Recent NEXUS AI Data (Live SQLite Records)**"
+            ]
+            if snapshots:
+                snap_lines = []
+                for s in snapshots:
+                    age_lbl = weather_client.format_freshness_label(True, s["age_seconds"]).replace("Cached · ", "")
+                    known_s = weather_client.resolve_known_location(s["name"])
+                    lbl = _display_city_name({**s, "also_known_as": known_s.get("also_known_as") if known_s else None})
+                    snap_lines.append(f"  • **{lbl}:** {s['temperature']}°C ({s['condition']}, RH {s['humidity']}%) — updated {age_lbl}")
+                lines.append("\n**Recent Live Weather Snapshots:**\n" + "\n".join(snap_lines))
+            else:
+                lines.append("\nNo cached live snapshots yet — ask about any city to fetch fresh data.")
+
+            if recent_runs:
+                run_lines = [
+                    f"  • **{r['location_name']}** ({r['target']}): {r['best_model'].replace(' Regressor', '')} · {r['created_at'][:16].replace('T', ' ')}"
+                    for r in recent_runs
+                ]
+                lines.append("\n**Recent ML Forecast Runs:**\n" + "\n".join(run_lines))
+
+            if recent_searches:
+                srch = ", ".join(r["name"] for r in recent_searches)
+                lines.append(f"\n**Your Recent Searches:** {srch}")
+
+            reply = "\n".join(lines)
+            speak_text = (
+                f"Showing {len(snapshots)} recent live weather snapshots and {len(recent_runs)} recent machine learning runs from your NEXUS AI database."
+            )
+            cards = [
+                {"label": "Live Snapshots", "value": str(len(snapshots)), "meta": "Most recent cached"},
+                {"label": "Recent ML Runs", "value": str(len(recent_runs)), "meta": "Evaluated 70/15/15"},
+                {
+                    "label": "Latest Station",
+                    "value": f"{snapshots[0]['temperature']}°C" if snapshots else "—",
+                    "meta": snapshots[0]["name"] if snapshots else "None yet",
+                },
+            ]
+            data_source = "SQLite Live Cache & ML Run Log"
+            freshness_label = weather_client.format_freshness_label(True, snapshots[0]["age_seconds"]) if snapshots else "No cached data"
+            fetched_at = snapshots[0]["fetched_at"] if snapshots else ""
+            limitations = "Shows real stored records only; type 'refresh weather in <city>' to pull brand-new data from Open-Meteo."
+            suggestions = [
+                "Refresh weather in Ooty",
+                "Weather in Karur",
+                "Compare Ooty and Coimbatore",
             ]
 
         elif intent == "compare":
@@ -207,35 +265,38 @@ async def handle_chat(
                 c2 = _curated_by_name(alt_name)
 
             l1, l2, r1, r2 = await asyncio.gather(
-                weather_client.fetch_live_weather(c1["latitude"], c1["longitude"], c1["name"], c1.get("country", "")),
-                weather_client.fetch_live_weather(c2["latitude"], c2["longitude"], c2["name"], c2.get("country", "")),
+                weather_client.fetch_live_weather(c1["latitude"], c1["longitude"], c1["name"], c1.get("country", ""), force_refresh=force_refresh),
+                weather_client.fetch_live_weather(c2["latitude"], c2["longitude"], c2["name"], c2.get("country", ""), force_refresh=force_refresh),
                 weather_client.fetch_historical_weather(c1["latitude"], c1["longitude"], years=3, name=c1["name"]),
                 weather_client.fetch_historical_weather(c2["latitude"], c2["longitude"], years=3, name=c2["name"]),
             )
             cl1 = await asyncio.to_thread(analytics.compute_climate_analytics, r1, c1["name"])
             cl2 = await asyncio.to_thread(analytics.compute_climate_analytics, r2, c2["name"])
+            lbl1, lbl2 = _display_city_name(c1), _display_city_name(c2)
+            freshness_label = l1.get("freshness_label") or ""
+            fetched_at = l1.get("fetched_at") or ""
 
             t1, t2 = l1["current"]["temperature"], l2["current"]["temperature"]
             tdiff = round((t1 or 0) - (t2 or 0), 1)
-            warmer = c1["name"] if tdiff >= 0 else c2["name"]
+            warmer = lbl1 if tdiff >= 0 else lbl2
             rain_diff = round(cl1["summary"]["avg_annual_rainfall"] - cl2["summary"]["avg_annual_rainfall"], 0)
 
             reply = (
-                f"**{c1['name']} vs {c2['name']} (நேரடி ஒப்பீடு)**\n"
-                f"• {c1['name']}: **{t1}°C**, ஈரப்பதம் {l1['current']['humidity']}%, ஆண்டு சராசரி மழை **{cl1['summary']['avg_annual_rainfall']:.0f} mm**\n"
-                f"• {c2['name']}: **{t2}°C**, ஈரப்பதம் {l2['current']['humidity']}%, ஆண்டு சராசரி மழை **{cl2['summary']['avg_annual_rainfall']:.0f} mm**\n"
+                f"**{lbl1} vs {lbl2} (நேரடி ஒப்பீடு)**\n"
+                f"• {lbl1}: **{t1}°C**, ஈரப்பதம் {l1['current']['humidity']}%, ஆண்டு சராசரி மழை **{cl1['summary']['avg_annual_rainfall']:.0f} mm**\n"
+                f"• {lbl2}: **{t2}°C**, ஈரப்பதம் {l2['current']['humidity']}%, ஆண்டு சராசரி மழை **{cl2['summary']['avg_annual_rainfall']:.0f} mm**\n"
                 f"தற்போது **{warmer}** சுமார் **{abs(tdiff)}°C** அதிக வெப்பமாக உள்ளது."
                 if is_ta
-                else f"**Live Comparison: {c1['name']} vs {c2['name']}**\n"
-                f"• **{c1['name']}:** {t1}°C ({l1['current']['condition']}), RH {l1['current']['humidity']}%, wind {l1['current']['wind_speed']} km/h, 3-yr avg rain {cl1['summary']['avg_annual_rainfall']:.0f} mm/yr.\n"
-                f"• **{c2['name']}:** {t2}°C ({l2['current']['condition']}), RH {l2['current']['humidity']}%, wind {l2['current']['wind_speed']} km/h, 3-yr avg rain {cl2['summary']['avg_annual_rainfall']:.0f} mm/yr.\n\n"
+                else f"**Live Comparison: {lbl1} vs {lbl2}**\n"
+                f"• **{lbl1}:** {t1}°C ({l1['current']['condition']}), RH {l1['current']['humidity']}%, wind {l1['current']['wind_speed']} km/h, 3-yr avg rain {cl1['summary']['avg_annual_rainfall']:.0f} mm/yr.\n"
+                f"• **{lbl2}:** {t2}°C ({l2['current']['condition']}), RH {l2['current']['humidity']}%, wind {l2['current']['wind_speed']} km/h, 3-yr avg rain {cl2['summary']['avg_annual_rainfall']:.0f} mm/yr.\n\n"
                 f"Currently, **{warmer}** is warmer by **{abs(tdiff)}°C**. Historically, annual rainfall differs by **{abs(rain_diff):.0f} mm/yr**."
             )
             speak_text = f"Comparing {c1['name']} and {c2['name']}. {c1['name']} is {t1} degrees and {c2['name']} is {t2} degrees. {warmer} is warmer by {abs(tdiff)} degrees Celsius."
             cards = [
                 {"label": c1["name"], "value": f"{t1}°C", "meta": f"RH {l1['current']['humidity']}% • {cl1['summary']['avg_annual_rainfall']:.0f} mm/yr"},
                 {"label": c2["name"], "value": f"{t2}°C", "meta": f"RH {l2['current']['humidity']}% • {cl2['summary']['avg_annual_rainfall']:.0f} mm/yr"},
-                {"label": "Temp Diff", "value": f"{abs(tdiff)}°C", "meta": f"{warmer} warmer"},
+                {"label": "Temp Diff", "value": f"{abs(tdiff)}°C", "meta": f"{c1['name'] if tdiff >= 0 else c2['name']} warmer"},
             ]
             chart = {
                 "type": "compare_rain",
@@ -268,9 +329,11 @@ async def handle_chat(
         elif intent in ("temp_forecast", "rain_forecast"):
             target = "precipitation" if intent == "rain_forecast" else "temperature"
             live, rows = await asyncio.gather(
-                weather_client.fetch_live_weather(city["latitude"], city["longitude"], city["name"], city.get("country", "")),
+                weather_client.fetch_live_weather(city["latitude"], city["longitude"], city["name"], city.get("country", ""), force_refresh=force_refresh),
                 weather_client.fetch_historical_weather(city["latitude"], city["longitude"], years=4, name=city["name"]),
             )
+            freshness_label = live.get("freshness_label") or ""
+            fetched_at = live.get("fetched_at") or ""
             loc_key = db.make_location_key(city["latitude"], city["longitude"])
             fc = await asyncio.to_thread(
                 ml_engine.train_and_forecast, rows, city["name"], target, 7, live.get("api_forecast_7d", []), loc_key
@@ -372,9 +435,11 @@ async def handle_chat(
 
         elif intent == "risk":
             live, rows = await asyncio.gather(
-                weather_client.fetch_live_weather(city["latitude"], city["longitude"], city["name"], city.get("country", "")),
+                weather_client.fetch_live_weather(city["latitude"], city["longitude"], city["name"], city.get("country", ""), force_refresh=force_refresh),
                 weather_client.fetch_historical_weather(city["latitude"], city["longitude"], years=3, name=city["name"]),
             )
+            freshness_label = live.get("freshness_label") or ""
+            fetched_at = live.get("fetched_at") or ""
             rk = await asyncio.to_thread(analytics.analyze_extreme_risk, live, rows)
             highs = [i["title"] for i in rk["indicators"] if i["level"] == "High"]
             mods = [i["title"] for i in rk["indicators"] if i["level"] == "Moderate"]
@@ -445,33 +510,42 @@ async def handle_chat(
             suggestions = ["Predict temperature in Karur", "Compare Chennai and Karur", "Check anomalies in Karur"]
 
         else:  # current_weather
-            live = await weather_client.fetch_live_weather(city["latitude"], city["longitude"], city["name"], city.get("country", ""))
+            live = await weather_client.fetch_live_weather(
+                city["latitude"], city["longitude"], city["name"], city.get("country", ""), force_refresh=force_refresh
+            )
             cur = live["current"]
+            freshness_label = live.get("freshness_label") or ""
+            fetched_at = live.get("fetched_at") or ""
+            obs_time = cur.get("time", "").replace("T", " ") if cur.get("time") else "Latest"
             reply = (
-                f"**{city['name']} தற்போதைய வானிலை**\n"
+                f"**{city_label} தற்போதைய வானிலை** ({freshness_label})\n"
                 f"• வெப்பநிலை: **{cur['temperature']}°C** (உணர்வு: {cur['apparent_temperature']}°C) — {cur['condition']}\n"
-                f"• ஈரப்பதம்: **{cur['humidity']}%** · காற்று: **{cur['wind_speed']} km/h** · மழை: **{cur['precipitation']} mm**"
+                f"• அதிக / குறைந்தபட்சம்: {cur.get('temp_max', '—')}°C / {cur.get('temp_min', '—')}°C\n"
+                f"• ஈரப்பதம்: **{cur['humidity']}%** · காற்று: **{cur['wind_speed']} km/h** · மழை: **{cur['precipitation']} mm**\n"
+                f"• பதிவு நேரம்: {obs_time}"
                 if is_ta
-                else f"**Current Weather in {city['name']}**\n"
+                else f"**Current Weather in {city_label}** ({freshness_label})\n"
                 f"• **Temperature:** {cur['temperature']}°C (feels like {cur['apparent_temperature']}°C) — **{cur['condition']}**\n"
                 f"• **High / Low Today:** {cur.get('temp_max', '—')}°C / {cur.get('temp_min', '—')}°C\n"
-                f"• **Humidity:** {cur['humidity']}% · **Wind:** {cur['wind_speed']} km/h · **Pressure:** {cur['pressure']} hPa · **Rain:** {cur['precipitation']} mm"
+                f"• **Humidity:** {cur['humidity']}% · **Wind:** {cur['wind_speed']} km/h · **Pressure:** {cur['pressure']} hPa · **Rain:** {cur['precipitation']} mm\n"
+                f"• **Observed at:** {obs_time} ({live.get('timezone', 'local')})"
             )
-            speak_text = f"In {city['name']}, it is currently {cur['temperature']} degrees Celsius with {cur['condition']}, humidity {cur['humidity']} percent, and wind {cur['wind_speed']} kilometers per hour."
+            speak_text = f"In {city_label}, it is currently {cur['temperature']} degrees Celsius with {cur['condition']}, humidity {cur['humidity']} percent, and wind {cur['wind_speed']} kilometers per hour."
             cards = [
                 {"label": "Temp", "value": f"{cur['temperature']}°C", "meta": cur["condition"]},
                 {"label": "Humidity", "value": f"{cur['humidity']}%", "meta": f"Feels {cur['apparent_temperature']}°C"},
-                {"label": "Wind", "value": f"{cur['wind_speed']} km/h", "meta": f"{cur['pressure']} hPa"},
+                {"label": "Wind", "value": f"{cur['wind_speed']} km/h", "meta": freshness_label or f"{cur['pressure']} hPa"},
             ]
             data_source = "Open-Meteo Live Forecast API"
-            limitations = "Point-grid observation/analysis updated periodically."
+            limitations = "Point-grid observation/analysis updated periodically; say 'refresh' for a fresh fetch."
             suggestions = [
-                f"Compare it with {'Chennai' if city['name'].lower() != 'chennai' else 'Karur'}",
+                f"Refresh weather in {city['name']}",
+                f"Compare it with {'Chennai' if city['name'].lower() != 'chennai' else 'Ooty'}",
                 f"Predict rainfall in {city['name']}",
-                f"Check weather risk in {city['name']}",
+                "Show recent data",
             ]
     except Exception as exc:
-        reply = f"I couldn't retrieve live backend data for **{city['name']}** right now (`{exc}`). Please verify connectivity or try another city."
+        reply = f"I couldn't retrieve live backend data for **{city_label}** right now (`{exc}`). Please verify connectivity or try another city."
         speak_text = f"Sorry, I could not retrieve weather data for {city['name']} right now."
         limitations = "Grounded error reported — no values were fabricated."
 
@@ -481,6 +555,8 @@ async def handle_chat(
         "chart": chart,
         "suggestions": suggestions,
         "data_source": data_source,
+        "freshness_label": freshness_label,
+        "fetched_at": fetched_at,
         "limitations": limitations,
     }
     db.save_assistant_message(session_id, "assistant", reply, intent=intent, metadata=meta, user_id=user_id)
@@ -493,8 +569,10 @@ async def handle_chat(
         "cards": cards,
         "chart": chart,
         "suggestions": suggestions,
-        "context": {"active_city": city["name"]},
+        "context": {"active_city": city_label, "city_name": city["name"]},
         "data_source": data_source,
+        "freshness_label": freshness_label,
+        "fetched_at": fetched_at,
         "limitations": limitations,
         "used_llm": bool(config.LLM_API_KEY),
     }

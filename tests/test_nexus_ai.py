@@ -320,3 +320,39 @@ def test_tiered_saas_and_developer_api_hub(client: TestClient):
         client.post("/api/account/upgrade", headers=user_hdrs, json={"plan_tier": orig_tier or "professional"})
 
 
+def test_ooty_udhagamandalam_and_recent_data(client: TestClient):
+    # Curated stations include Ooty (Udhagamandalam)
+    cities = client.get("/api/cities/curated").json()["cities"]
+    ooty_items = [c for c in cities if c["name"] == "Ooty"]
+    assert ooty_items and ooty_items[0]["also_known_as"] == "Udhagamandalam"
+
+    # Search resolves all spellings: Ooty, Udhagamandalam, Udhagamadalm, and Tamil ஊட்டி
+    for q in ("Ooty", "Udhagamandalam", "udhagamadalm", "ஊட்டி"):
+        res = client.get(f"/api/cities/search?q={q}")
+        assert res.status_code == 200
+        hits = res.json()["results"]
+        assert hits and hits[0]["name"] == "Ooty"
+        assert hits[0].get("also_known_as") == "Udhagamandalam"
+
+    # Assistant resolves standalone misspelled alias ("udhagamadalm weather") and returns freshness metadata
+    sid = f"ooty_{uuid.uuid4().hex[:8]}"
+    r1 = client.post("/api/assistant/chat", json={"message": "udhagamadalm weather", "session_id": sid})
+    assert r1.status_code == 200
+    body1 = r1.json()
+    assert "Ooty" in body1["reply"] and "Udhagamandalam" in body1["reply"]
+    assert body1.get("intent") == "current_weather"
+    assert "freshness_label" in body1 and "fetched_at" in body1
+
+    # Recent data intent returns real SQLite live snapshots & ML run logs
+    r2 = client.post("/api/assistant/chat", json={"message": "Show recent data", "session_id": sid})
+    assert r2.status_code == 200
+    body2 = r2.json()
+    assert body2["intent"] == "recent_data"
+    assert "Recent Live Weather Snapshots" in body2["reply"]
+    assert body2["data_source"].startswith("SQLite")
+
+    # Cleanup session
+    client.delete(f"/api/assistant/history?session_id={sid}")
+
+
+
