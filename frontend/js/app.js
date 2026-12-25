@@ -555,9 +555,13 @@ async function loadProfile() {
     await NexusAPI.deleteSavedLocation(Number(b.dataset.delLoc)); loadProfile(); toast("Location removed.", "info");
   });
 
-  document.getElementById("recentSearchesList").innerHTML = data.recent_searches.length
-    ? data.recent_searches.map((r) => `<span class="cmp-chip">${escapeHtml(r.name)}</span>`).join("")
+  const recentWrap = document.getElementById("recentSearchesList");
+  recentWrap.innerHTML = data.recent_searches.length
+    ? data.recent_searches.map((r) => `<button type="button" class="cmp-chip" style="cursor:pointer;" data-recent-jump='${escapeHtml(JSON.stringify(r))}'>${escapeHtml(r.name)}${r.also_known_as ? ` (${escapeHtml(r.also_known_as)})` : ""}</button>`).join("")
     : `<span class="muted">No recent searches logged yet.</span>`;
+  recentWrap.querySelectorAll("[data-recent-jump]").forEach((b) => b.onclick = () => {
+    selectCity(JSON.parse(b.dataset.recentJump), true); switchView("dashboard");
+  });
 
   document.querySelector("#profilePredictionsTable tbody").innerHTML = data.predictions.length
     ? data.predictions.map((p) => {

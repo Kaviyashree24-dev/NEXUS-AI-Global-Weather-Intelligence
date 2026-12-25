@@ -71,17 +71,102 @@ EXTRA_LOCATIONS: list[dict[str, Any]] = [
     {"name": "Kodaikanal", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.2381, "longitude": 77.4892, "timezone": "Asia/Kolkata", "also_known_as": "Kodai"},
     {"name": "Madurai", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 9.9252, "longitude": 78.1198, "timezone": "Asia/Kolkata"},
     {"name": "Tiruchirappalli", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.7905, "longitude": 78.7047, "timezone": "Asia/Kolkata", "also_known_as": "Trichy"},
+    {"name": "Thoothukudi", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 8.7642, "longitude": 78.1348, "timezone": "Asia/Kolkata", "also_known_as": "Tuticorin"},
+    {"name": "Tirunelveli", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 8.7139, "longitude": 77.7567, "timezone": "Asia/Kolkata", "also_known_as": "Tinnevelly"},
     {"name": "Salem", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.6643, "longitude": 78.1460, "timezone": "Asia/Kolkata"},
     {"name": "Erode", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 11.3410, "longitude": 77.7172, "timezone": "Asia/Kolkata"},
     {"name": "Thanjavur", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.7870, "longitude": 79.1378, "timezone": "Asia/Kolkata", "also_known_as": "Tanjore"},
-    {"name": "Kanyakumari", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 8.0883, "longitude": 77.5385, "timezone": "Asia/Kolkata", "also_known_as": "Kanniyakumari"},
+    {"name": "Nagapattinam", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 10.7672, "longitude": 79.8449, "timezone": "Asia/Kolkata", "also_known_as": "Negapatam"},
+    {"name": "Kanniyakumari", "country": "India", "admin1": "Tamil Nadu", "continent": "Asia", "latitude": 8.0883, "longitude": 77.5385, "timezone": "Asia/Kolkata", "also_known_as": "Kanyakumari"},
     {"name": "Puducherry", "country": "India", "admin1": "Puducherry", "continent": "Asia", "latitude": 11.9416, "longitude": 79.8083, "timezone": "Asia/Kolkata", "also_known_as": "Pondicherry"},
     {"name": "Kolkata", "country": "India", "admin1": "West Bengal", "continent": "Asia", "latitude": 22.5726, "longitude": 88.3639, "timezone": "Asia/Kolkata", "also_known_as": "Calcutta"},
     {"name": "Thiruvananthapuram", "country": "India", "admin1": "Kerala", "continent": "Asia", "latitude": 8.5241, "longitude": 76.9366, "timezone": "Asia/Kolkata", "also_known_as": "Trivandrum"},
+    {"name": "Kochi", "country": "India", "admin1": "Kerala", "continent": "Asia", "latitude": 9.9312, "longitude": 76.2673, "timezone": "Asia/Kolkata", "also_known_as": "Cochin"},
+    {"name": "Kozhikode", "country": "India", "admin1": "Kerala", "continent": "Asia", "latitude": 11.2588, "longitude": 75.7804, "timezone": "Asia/Kolkata", "also_known_as": "Calicut"},
+    {"name": "Prayagraj", "country": "India", "admin1": "Uttar Pradesh", "continent": "Asia", "latitude": 25.4358, "longitude": 81.8463, "timezone": "Asia/Kolkata", "also_known_as": "Allahabad"},
+    {"name": "Gurugram", "country": "India", "admin1": "Haryana", "continent": "Asia", "latitude": 28.4595, "longitude": 77.0266, "timezone": "Asia/Kolkata", "also_known_as": "Gurgaon"},
+    {"name": "Chhatrapati Sambhajinagar", "country": "India", "admin1": "Maharashtra", "continent": "Asia", "latitude": 19.8762, "longitude": 75.3433, "timezone": "Asia/Kolkata", "also_known_as": "Aurangabad"},
+    {"name": "Dharashiv", "country": "India", "admin1": "Maharashtra", "continent": "Asia", "latitude": 18.1860, "longitude": 76.0419, "timezone": "Asia/Kolkata", "also_known_as": "Osmanabad"},
+    {"name": "Ahilyanagar", "country": "India", "admin1": "Maharashtra", "continent": "Asia", "latitude": 19.0948, "longitude": 74.7480, "timezone": "Asia/Kolkata", "also_known_as": "Ahmednagar"},
+    {"name": "Mysuru", "country": "India", "admin1": "Karnataka", "continent": "Asia", "latitude": 12.2958, "longitude": 76.6394, "timezone": "Asia/Kolkata", "also_known_as": "Mysore"},
+    {"name": "Mangaluru", "country": "India", "admin1": "Karnataka", "continent": "Asia", "latitude": 12.9141, "longitude": 74.8560, "timezone": "Asia/Kolkata", "also_known_as": "Mangalore"},
+    {"name": "Varanasi", "country": "India", "admin1": "Uttar Pradesh", "continent": "Asia", "latitude": 25.3176, "longitude": 82.9739, "timezone": "Asia/Kolkata", "also_known_as": "Benares"},
+    {"name": "Visakhapatnam", "country": "India", "admin1": "Andhra Pradesh", "continent": "Asia", "latitude": 17.6868, "longitude": 83.2185, "timezone": "Asia/Kolkata", "also_known_as": "Vizag"},
+    {"name": "Kyiv", "country": "Ukraine", "admin1": "Kyiv", "continent": "Europe", "latitude": 50.4501, "longitude": 30.5234, "timezone": "Europe/Kyiv", "also_known_as": "Kiev"},
+    {"name": "Astana", "country": "Kazakhstan", "admin1": "Astana", "continent": "Asia", "latitude": 51.1694, "longitude": 71.4491, "timezone": "Asia/Almaty", "also_known_as": "Nur-Sultan"},
+    {"name": "Ho Chi Minh City", "country": "Vietnam", "admin1": "Ho Chi Minh", "continent": "Asia", "latitude": 10.8231, "longitude": 106.6297, "timezone": "Asia/Ho_Chi_Minh", "also_known_as": "Saigon"},
+    {"name": "Istanbul", "country": "Türkiye", "admin1": "Istanbul", "continent": "Europe", "latitude": 41.0082, "longitude": 28.9784, "timezone": "Europe/Istanbul", "also_known_as": "Constantinople"},
 ]
 
 KNOWN_LOCATION_INDEX: dict[str, dict[str, Any]] = {
     c["name"].lower(): c for c in (*CURATED_CITIES, *EXTRA_LOCATIONS)
+}
+
+# Maps legacy/former place names returned by geocoders or typed by users -> official current name
+UPDATED_PLACE_NAMES: dict[str, str] = {
+    "madras": "Chennai",
+    "bombay": "Mumbai",
+    "calcutta": "Kolkata",
+    "bangalore": "Bengaluru",
+    "mysore": "Mysuru",
+    "mangalore": "Mangaluru",
+    "belgaum": "Belagavi",
+    "hubli": "Hubballi",
+    "bellary": "Ballari",
+    "gulbarga": "Kalaburagi",
+    "bijapur": "Vijayapura",
+    "shimoga": "Shivamogga",
+    "tumkur": "Tumakuru",
+    "hospet": "Hosapete",
+    "allahabad": "Prayagraj",
+    "gurgaon": "Gurugram",
+    "aurangabad": "Chhatrapati Sambhajinagar",
+    "osmanabad": "Dharashiv",
+    "ahmednagar": "Ahilyanagar",
+    "trivandrum": "Thiruvananthapuram",
+    "cochin": "Kochi",
+    "calicut": "Kozhikode",
+    "trichur": "Thrissur",
+    "quilon": "Kollam",
+    "alleppey": "Alappuzha",
+    "pondicherry": "Puducherry",
+    "tuticorin": "Thoothukudi",
+    "trichy": "Tiruchirappalli",
+    "trichinopoly": "Tiruchirappalli",
+    "tanjore": "Thanjavur",
+    "tinnevelly": "Tirunelveli",
+    "negapatam": "Nagapattinam",
+    "conjeevaram": "Kanchipuram",
+    "kanyakumari": "Kanniyakumari",
+    "baroda": "Vadodara",
+    "benares": "Varanasi",
+    "banaras": "Varanasi",
+    "poona": "Pune",
+    "vizag": "Visakhapatnam",
+    "gauhati": "Guwahati",
+    "simla": "Shimla",
+    "cawnpore": "Kanpur",
+    "jubbulpore": "Jabalpur",
+    "rajahmundry": "Rajamahendravaram",
+    "ootacamund": "Udhagamandalam",
+    "kiev": "Kyiv",
+    "peking": "Beijing",
+    "canton": "Guangzhou",
+    "saigon": "Ho Chi Minh City",
+    "rangoon": "Yangon",
+    "dacca": "Dhaka",
+    "nur-sultan": "Astana",
+    "nursultan": "Astana",
+    "constantinople": "Istanbul",
+    "leningrad": "Saint Petersburg",
+}
+
+UPDATED_COUNTRY_NAMES: dict[str, str] = {
+    "turkey": "Türkiye",
+    "czech republic": "Czechia",
+    "swaziland": "Eswatini",
+    "burma": "Myanmar",
+    "holland": "Netherlands",
 }
 
 LOCATION_ALIASES: dict[str, str] = {
@@ -114,8 +199,15 @@ LOCATION_ALIASES: dict[str, str] = {
     "மதுரை": "Madurai",
     "tiruchirappalli": "Tiruchirappalli",
     "tiruchirapalli": "Tiruchirappalli",
+    "trichinopoly": "Tiruchirappalli",
     "trichy": "Tiruchirappalli",
     "திருச்சி": "Tiruchirappalli",
+    "thoothukudi": "Thoothukudi",
+    "tuticorin": "Thoothukudi",
+    "தூத்துக்குடி": "Thoothukudi",
+    "tirunelveli": "Tirunelveli",
+    "tinnevelly": "Tirunelveli",
+    "திருநெல்வேலி": "Tirunelveli",
     "salem": "Salem",
     "சேலம்": "Salem",
     "erode": "Erode",
@@ -123,9 +215,12 @@ LOCATION_ALIASES: dict[str, str] = {
     "thanjavur": "Thanjavur",
     "tanjore": "Thanjavur",
     "தஞ்சாவூர்": "Thanjavur",
-    "kanyakumari": "Kanyakumari",
-    "kanniyakumari": "Kanyakumari",
-    "கன்னியாகுமரி": "Kanyakumari",
+    "nagapattinam": "Nagapattinam",
+    "negapatam": "Nagapattinam",
+    "நாகப்பட்டினம்": "Nagapattinam",
+    "kanniyakumari": "Kanniyakumari",
+    "kanyakumari": "Kanniyakumari",
+    "கன்னியாகுமரி": "Kanniyakumari",
     "puducherry": "Puducherry",
     "pondicherry": "Puducherry",
     "புதுச்சேரி": "Puducherry",
@@ -135,6 +230,30 @@ LOCATION_ALIASES: dict[str, str] = {
     "thiruvananthapuram": "Thiruvananthapuram",
     "trivandrum": "Thiruvananthapuram",
     "திருவனந்தபுரம்": "Thiruvananthapuram",
+    "kochi": "Kochi",
+    "cochin": "Kochi",
+    "கொச்சி": "Kochi",
+    "kozhikode": "Kozhikode",
+    "calicut": "Kozhikode",
+    "prayagraj": "Prayagraj",
+    "allahabad": "Prayagraj",
+    "gurugram": "Gurugram",
+    "gurgaon": "Gurugram",
+    "chhatrapati sambhajinagar": "Chhatrapati Sambhajinagar",
+    "aurangabad": "Chhatrapati Sambhajinagar",
+    "dharashiv": "Dharashiv",
+    "osmanabad": "Dharashiv",
+    "ahilyanagar": "Ahilyanagar",
+    "ahmednagar": "Ahilyanagar",
+    "mysuru": "Mysuru",
+    "mysore": "Mysuru",
+    "mangaluru": "Mangaluru",
+    "mangalore": "Mangaluru",
+    "varanasi": "Varanasi",
+    "benares": "Varanasi",
+    "banaras": "Varanasi",
+    "visakhapatnam": "Visakhapatnam",
+    "vizag": "Visakhapatnam",
     "mumbai": "Mumbai",
     "bombay": "Mumbai",
     "மும்பை": "Mumbai",
@@ -151,6 +270,14 @@ LOCATION_ALIASES: dict[str, str] = {
     "லண்டன்": "London",
     "paris": "Paris",
     "reykjavik": "Reykjavik",
+    "kyiv": "Kyiv",
+    "kiev": "Kyiv",
+    "astana": "Astana",
+    "nur-sultan": "Astana",
+    "ho chi minh city": "Ho Chi Minh City",
+    "saigon": "Ho Chi Minh City",
+    "istanbul": "Istanbul",
+    "constantinople": "Istanbul",
     "new york": "New York",
     "nyc": "New York",
     "toronto": "Toronto",
@@ -164,6 +291,35 @@ LOCATION_ALIASES: dict[str, str] = {
     "mcmurdo": "McMurdo Station",
     "antarctica": "McMurdo Station",
 }
+
+
+def normalize_place_names(name: str, country: str = "") -> tuple[str, str, Optional[str]]:
+    """Map former/legacy city and country names to their current official names.
+
+    Returns (updated_name, updated_country, former_or_alias_name).
+    """
+    raw_name = (name or "").strip()
+    raw_country = (country or "").strip()
+    low = raw_name.lower()
+
+    updated_country = UPDATED_COUNTRY_NAMES.get(raw_country.lower(), raw_country)
+    aka: Optional[str] = None
+    updated_name = raw_name
+
+    # Special dual-name display for Ooty / Udhagamandalam
+    if low in ("ooty", "udhagamandalam", "udhagamadalam", "udhagamadalm", "udagamandalam", "udagamadalam", "ootacamund", "ஊட்டி", "உதகமண்டலம்", "உதகை"):
+        return ("Ooty", updated_country or "India", "Udhagamandalam")
+
+    if low in UPDATED_PLACE_NAMES:
+        updated_name = UPDATED_PLACE_NAMES[low]
+        aka = raw_name if raw_name.lower() != updated_name.lower() else None
+    else:
+        known = KNOWN_LOCATION_INDEX.get(low)
+        if known:
+            updated_name = known["name"]
+            aka = known.get("also_known_as")
+
+    return (updated_name, updated_country, aka)
 
 
 def resolve_known_location(name_or_alias: str) -> Optional[dict[str, Any]]:
@@ -291,13 +447,15 @@ async def search_locations(query: str, count: int = 8) -> list[dict[str, Any]]:
             if ck in seen_coords:
                 continue
             seen_coords.add(ck)
-            known = resolve_known_location(item.get("name", ""))
+            norm_name, norm_country, norm_aka = normalize_place_names(
+                item.get("name", q), item.get("country", "")
+            )
             results.append(
                 {
-                    "name": item.get("name", q),
-                    "country": item.get("country", ""),
+                    "name": norm_name,
+                    "country": norm_country,
                     "admin1": item.get("admin1", ""),
-                    "also_known_as": known.get("also_known_as") if known else None,
+                    "also_known_as": norm_aka,
                     "latitude": lat,
                     "longitude": lon,
                     "timezone": item.get("timezone", "auto"),
@@ -427,15 +585,18 @@ async def fetch_live_weather(
 
     tz_name = raw.get("timezone", "UTC")
     today_f = daily_forecast[0] if daily_forecast else {}
-    known = resolve_known_location(name)
-    canonical_name = known["name"] if known else name
-    db.upsert_location(name=canonical_name, latitude=latitude, longitude=longitude, country=country or (known.get("country", "") if known else ""), tz=tz_name)
+    norm_name, norm_country, norm_aka = normalize_place_names(name, country)
+    known = resolve_known_location(norm_name)
+    canonical_name = known["name"] if known else norm_name
+    canonical_country = norm_country or (known.get("country", "") if known else "")
+    canonical_aka = norm_aka or (known.get("also_known_as") if known else None)
+    db.upsert_location(name=canonical_name, latitude=latitude, longitude=longitude, country=canonical_country, tz=tz_name)
 
     payload = {
         "location_key": loc_key,
         "name": canonical_name,
-        "also_known_as": known.get("also_known_as") if known else None,
-        "country": country or (known.get("country", "") if known else ""),
+        "also_known_as": canonical_aka,
+        "country": canonical_country,
         "latitude": round(latitude, 4),
         "longitude": round(longitude, 4),
         "timezone": tz_name,

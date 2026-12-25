@@ -165,12 +165,13 @@ async def handle_chat(
 
     if user_id and extracted:
         try:
+            rec_name, rec_country, _ = weather_client.normalize_place_names(city["name"], city.get("country", ""))
             db.record_recent_search(
                 user_id,
-                city["name"],
+                rec_name,
+                rec_country,
                 float(city["latitude"]),
                 float(city["longitude"]),
-                city.get("country", ""),
             )
         except Exception:
             pass

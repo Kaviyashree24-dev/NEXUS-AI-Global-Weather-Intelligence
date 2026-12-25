@@ -351,6 +351,34 @@ def test_ooty_udhagamandalam_and_recent_data(client: TestClient):
     assert "Recent Live Weather Snapshots" in body2["reply"]
     assert body2["data_source"].startswith("SQLite")
 
+    # Updated official city & country names (TN, India, and international)
+    for old_q, expected_new in [
+        ("Tuticorin", "Thoothukudi"),
+        ("Allahabad", "Prayagraj"),
+        ("Gurgaon", "Gurugram"),
+        ("Aurangabad", "Chhatrapati Sambhajinagar"),
+        ("Bangalore", "Bengaluru"),
+        ("Mysore", "Mysuru"),
+        ("Trivandrum", "Thiruvananthapuram"),
+        ("Kiev", "Kyiv"),
+        ("Nur-Sultan", "Astana"),
+    ]:
+        sr = client.get(f"/api/cities/search?q={old_q}")
+        assert sr.status_code == 200
+        assert sr.json()["results"][0]["name"] == expected_new
+
+    # Assistant logs normalized recent search for signed-in users
+    login_resp = client.post(
+        "/api/auth/login",
+        json={"email": config.DEMO_USER_EMAIL, "password": config.DEMO_USER_PASSWORD},
+    )
+    user_hdrs = {"Authorization": f"Bearer {login_resp.json()['token']}"}
+    r3 = client.post("/api/assistant/chat", json={"message": "Tuticorin weather", "session_id": sid}, headers=user_hdrs)
+    assert r3.status_code == 200
+    assert "Thoothukudi" in r3.json()["reply"]
+    rec_names = [x["name"] for x in client.get("/api/profile/recent-searches", headers=user_hdrs).json()["recent_searches"]]
+    assert "Thoothukudi" in rec_names
+
     # Cleanup session
     client.delete(f"/api/assistant/history?session_id={sid}")
 

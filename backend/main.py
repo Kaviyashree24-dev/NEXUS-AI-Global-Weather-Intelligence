@@ -219,12 +219,22 @@ async def me(user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str,
 
 # -------------------- Profile & User History (Protected) --------------------
 
+def _normalize_places(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in items:
+        n_name, n_country, n_aka = weather_client.normalize_place_names(
+            item.get("name", ""), item.get("country", "")
+        )
+        out.append({**item, "name": n_name, "country": n_country, "also_known_as": n_aka})
+    return out
+
+
 @app.get("/api/profile")
 async def get_profile(user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
     return {
         "user": user,
-        "saved_locations": db.list_saved_locations(user["id"]),
-        "recent_searches": db.list_recent_searches(user["id"]),
+        "saved_locations": _normalize_places(db.list_saved_locations(user["id"])),
+        "recent_searches": _normalize_places(db.list_recent_searches(user["id"])),
         "predictions": db.get_recent_model_runs(limit=15, user_id=user["id"]),
     }
 
@@ -243,12 +253,13 @@ async def update_profile(req: ProfileUpdateRequest, user: dict[str, Any] = Depen
 
 @app.get("/api/profile/saved-locations")
 async def get_saved_locations(user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
-    return {"saved_locations": db.list_saved_locations(user["id"])}
+    return {"saved_locations": _normalize_places(db.list_saved_locations(user["id"]))}
 
 
 @app.post("/api/profile/saved-locations", status_code=status.HTTP_201_CREATED)
 async def add_saved_location(req: SavedLocationRequest, user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
-    saved = db.add_saved_location(user["id"], req.name, req.country, req.admin1, req.latitude, req.longitude)
+    norm_name, norm_country, _ = weather_client.normalize_place_names(req.name, req.country)
+    saved = db.add_saved_location(user["id"], norm_name, norm_country, req.admin1, req.latitude, req.longitude)
     return {"saved_location": saved}
 
 
@@ -262,7 +273,7 @@ async def remove_saved_location(loc_id: int, user: dict[str, Any] = Depends(auth
 
 @app.get("/api/profile/recent-searches")
 async def get_recent_searches(user: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
-    return {"recent_searches": db.list_recent_searches(user["id"])}
+    return {"recent_searches": _normalize_places(db.list_recent_searches(user["id"]))}
 
 
 @app.get("/api/profile/predictions")
@@ -319,7 +330,8 @@ async def live_weather(
     try:
         payload = await weather_client.fetch_live_weather(lat, lon, name=name, country=country, force_refresh=refresh)
         if user:
-            db.record_recent_search(user["id"], name, country, lat, lon)
+            norm_name, norm_country, _ = weather_client.normalize_place_names(name, country)
+            db.record_recent_search(user["id"], norm_name, norm_country, lat, lon)
         return payload
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Live weather API error: {exc}") from exc
