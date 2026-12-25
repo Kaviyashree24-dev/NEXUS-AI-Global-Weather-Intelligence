@@ -415,8 +415,8 @@ async def handle_chat(
     extracted = await _extract_cities(text, allow_geocode=allow_geo)
     used_llm_flag = False
 
-    # Resolve primary city using extracted -> previous context -> active dashboard city -> Karur
-    fallback_city = prev_ctx.get("last_city") or active_city or _curated_by_name("Karur")
+    # Resolve primary city using extracted -> previous context -> active dashboard city -> London
+    fallback_city = prev_ctx.get("last_city") or active_city or _curated_by_name("London")
     city = extracted[0] if extracted else fallback_city
     if city:
         known_city = weather_client.resolve_known_location(city.get("name", ""))
@@ -654,8 +654,8 @@ async def handle_chat(
             limitations = "Shows real stored records only; type 'refresh weather in <city>' to pull brand-new data from Open-Meteo."
             suggestions = [
                 "Refresh weather in Ooty",
-                "Weather in Karur",
-                "Compare Ooty and Coimbatore",
+                "Weather in London",
+                "Compare Tokyo and London",
             ]
 
         elif intent == "compare":
@@ -665,7 +665,7 @@ async def handle_chat(
                 c1, c2 = prev_ctx["last_city"], extracted[0]
             else:
                 c1 = city
-                alt_name = "Chennai" if c1["name"].lower() != "chennai" else "Karur"
+                alt_name = "Tokyo" if c1["name"].lower() != "tokyo" else "London"
                 c2 = _curated_by_name(alt_name)
 
             l1, l2, r1, r2 = await asyncio.gather(
@@ -908,10 +908,10 @@ async def handle_chat(
                 data_source = "Latest Trained ML Evaluation"
                 limitations = "Feature importances indicate statistical contribution inside the model, not physical causation."
             else:
-                reply = "Run a **forecast** (e.g., *\"Predict temperature in Karur\"*) or a **comparison** (e.g., *\"Compare Chennai and Karur\"*) first, then ask me to explain it!"
+                reply = "Run a **forecast** (e.g., *\"Predict temperature in London\"*) or a **comparison** (e.g., *\"Compare Tokyo and London\"*) first, then ask me to explain it!"
                 speak_text = "Run a forecast or comparison first, then ask me to explain the result."
                 data_source = "NEXUS AI Assistant"
-            suggestions = ["Predict temperature in Karur", "Compare Chennai and Karur", "Check anomalies in Karur"]
+            suggestions = ["Predict temperature in London", "Compare Tokyo and London", "Check anomalies in Tokyo"]
 
         else:  # current_weather
             live = await weather_client.fetch_live_weather(

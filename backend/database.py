@@ -93,7 +93,7 @@ def init_db() -> None:
                     role TEXT NOT NULL DEFAULT 'user',
                     preferred_unit TEXT NOT NULL DEFAULT 'C',
                     preferred_lang TEXT NOT NULL DEFAULT 'en-US',
-                    default_city TEXT DEFAULT 'Karur',
+                    default_city TEXT DEFAULT 'London',
                     is_active INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL,
                     last_login_at TEXT

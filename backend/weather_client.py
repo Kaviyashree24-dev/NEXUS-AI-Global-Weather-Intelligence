@@ -801,8 +801,8 @@ async def fetch_nasa_power_solar(latitude: float, longitude: float, days: int = 
 async def check_source_health() -> list[dict[str, Any]]:
     """Probe external weather API status for the Admin Dashboard."""
     checks = [
-        ("Open-Meteo Forecast API", FORECAST_URL, {"latitude": 10.96, "longitude": 78.08, "current": "temperature_2m"}),
-        ("Open-Meteo Geocoding API", GEOCODING_URL, {"name": "Karur", "count": 1}),
+        ("Open-Meteo Forecast API", FORECAST_URL, {"latitude": 51.51, "longitude": -0.13, "current": "temperature_2m"}),
+        ("Open-Meteo Geocoding API", GEOCODING_URL, {"name": "London", "count": 1}),
     ]
     results = []
     async with httpx.AsyncClient(timeout=6.0) as client:

@@ -45,11 +45,11 @@ const state = {
   activeView: "dashboard",
   curatedCities: [],
   globalCities: [],
-  activeCity: { name: "Karur", country: "India", admin1: "Tamil Nadu", latitude: 10.9601, longitude: 78.0766 },
+  activeCity: { name: "London", country: "United Kingdom", admin1: "England", latitude: 51.5074, longitude: -0.1278 },
   compareCities: [
-    { name: "Karur", country: "India", latitude: 10.9601, longitude: 78.0766 },
-    { name: "Chennai", country: "India", latitude: 13.0827, longitude: 80.2707 },
-    { name: "Coimbatore", country: "India", latitude: 11.0168, longitude: 76.9558 },
+    { name: "London", country: "United Kingdom", latitude: 51.5074, longitude: -0.1278 },
+    { name: "Mumbai", country: "India", latitude: 19.0760, longitude: 72.8777 },
+    { name: "Tokyo", country: "Japan", latitude: 35.6762, longitude: 139.6503 },
   ],
   lastForecast: null,
   loadedForCity: {},
@@ -536,7 +536,7 @@ async function loadProfile() {
   }
   document.getElementById("pfUnit").value = data.user.preferred_unit || "C";
   document.getElementById("pfLang").value = data.user.preferred_lang || "en-US";
-  document.getElementById("pfDefaultCity").value = data.user.default_city || "Karur";
+  document.getElementById("pfDefaultCity").value = data.user.default_city || "London";
 
   document.getElementById("savedLocationsList").innerHTML = data.saved_locations.length
     ? data.saved_locations.map((loc) => `
