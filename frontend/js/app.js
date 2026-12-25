@@ -1028,6 +1028,10 @@ async function init() {
     const on = NexusMap.toggleRainDrops();
     e.currentTarget.classList.toggle("active", on);
   });
+  document.getElementById("layerSnowBtn")?.addEventListener("click", (e) => {
+    const on = NexusMap.toggleSnow();
+    e.currentTarget.classList.toggle("active", on);
+  });
   document.getElementById("layerWindFlowBtn")?.addEventListener("click", (e) => {
     const on = NexusMap.toggleWindFlow();
     e.currentTarget.classList.toggle("active", on);

@@ -27,6 +27,8 @@ const NexusMap = {
   rainEnabled: true,
   rainRaf: null,
   rainZones: [],
+  snowEnabled: true,
+  snowZones: [],
   heatEnabled: false,
   layerMode: "temp",
   lastCities: [],
@@ -351,9 +353,22 @@ const NexusMap = {
     return this.windEnabled;
   },
 
-  /* ---------------- Localized Falling Rain Drops Over Rainy Locations ---------------- */
-  _isRainingStation(city) {
+  /* ---------------- Localized Falling Rain Drops & Drifting Snowflakes ---------------- */
+  _isSnowingStation(city) {
     if (!city) return false;
+    const snowNow = Number(city.snowfall || 0);
+    const snowDay = Number(city.snowfall_today || 0);
+    const temp = city.temperature != null ? Number(city.temperature) : 99;
+    const livePrecip = Number(city.precipitation || 0);
+    const dayRain = Number(city.precipitation_today || 0);
+    const snowCode = [56, 57, 66, 67, 71, 73, 75, 77, 85, 86].includes(Number(city.weather_code));
+    if (city.icon === "snow" || snowCode || snowNow > 0 || snowDay >= 0.1) return true;
+    // Sub-zero / freezing precipitation (e.g., Toronto at -0.9°C with 8.7mm precip)
+    return temp <= 0.5 && (livePrecip > 0 || dayRain >= 0.5);
+  },
+
+  _isRainingStation(city) {
+    if (!city || this._isSnowingStation(city)) return false;
     const livePrecip = Number(city.precipitation || 0);
     const dayRain = Number(city.precipitation_today || 0);
     const wetIcon = ["drizzle", "rain", "rain-heavy", "storm"].includes(city.icon);
@@ -368,6 +383,15 @@ const NexusMap = {
     if (heavy) return { level: "heavy", count: 16, speed: 2.3, len: 13, radius: 42, color: "rgba(125, 211, 252, 0.92)", splash: "rgba(168, 85, 247, 0.62)", halo: "rgba(14, 165, 233, 0.16)" };
     if (moderate) return { level: "moderate", count: 11, speed: 1.85, len: 10, radius: 34, color: "rgba(56, 189, 248, 0.88)", splash: "rgba(56, 217, 232, 0.55)", halo: "rgba(56, 189, 248, 0.12)" };
     return { level: "light", count: 7, speed: 1.35, len: 7.5, radius: 26, color: "rgba(186, 230, 253, 0.8)", splash: "rgba(125, 211, 252, 0.42)", halo: "rgba(125, 211, 252, 0.08)" };
+  },
+
+  _snowIntensity(city) {
+    const snowDay = Number(city.snowfall_today || 0);
+    const snowNow = Number(city.snowfall || 0);
+    const dayPrecip = Number(city.precipitation_today || 0);
+    const heavy = snowNow >= 1.0 || snowDay >= 5.0 || dayPrecip >= 15;
+    if (heavy) return { level: "heavy", count: 18, speed: 0.65, size: 2.6, radius: 44, halo: "rgba(224, 242, 254, 0.24)" };
+    return { level: "light", count: 13, speed: 0.45, size: 2.2, radius: 36, halo: "rgba(224, 242, 254, 0.17)" };
   },
 
   _resizeRainCanvas() {
@@ -398,11 +422,51 @@ const NexusMap = {
     });
   },
 
+  _buildSnowZones() {
+    this.snowZones = [];
+    if (!this.lastCities.length) return;
+    this.lastCities.forEach((city) => {
+      if (!this._isSnowingStation(city)) return;
+      const cfg = this._snowIntensity(city);
+      const flakes = Array.from({ length: cfg.count }, () => ({
+        ox: (Math.random() - 0.5) * cfg.radius * 1.9,
+        oy: Math.random() * 58 - 40,
+        spd: cfg.speed * (0.7 + Math.random() * 0.6),
+        r: cfg.size * (0.65 + Math.random() * 0.75),
+        phase: Math.random() * Math.PI * 2,
+        sway: 0.35 + Math.random() * 0.45,
+        alpha: 0.68 + Math.random() * 0.32,
+        star: Math.random() > 0.55,
+      }));
+      this.snowZones.push({ city, cfg, flakes });
+    });
+  },
+
+  _drawSnowflake(ctx, x, y, r, star) {
+    if (!star) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI) / 3;
+      const dx = Math.cos(a) * (r * 1.45);
+      const dy = Math.sin(a) * (r * 1.45);
+      ctx.moveTo(x - dx, y - dy);
+      ctx.lineTo(x + dx, y + dy);
+    }
+    ctx.stroke();
+  },
+
   startRainDrops() {
-    if (!this.rainEnabled || this.rainRaf || !this.rainCanvas) return;
-    if (!this.rainZones.length) this._buildRainZones();
+    if ((!this.rainEnabled && !this.snowEnabled) || this.rainRaf || !this.rainCanvas) return;
+    if (this.rainEnabled && !this.rainZones.length) this._buildRainZones();
+    if (this.snowEnabled && !this.snowZones.length) this._buildSnowZones();
     const frame = () => {
-      if (!this.rainEnabled || !this.map || !this.rainCtx) {
+      if ((!this.rainEnabled && !this.snowEnabled) || !this.map || !this.rainCtx) {
         this.rainRaf = null;
         return;
       }
@@ -410,75 +474,107 @@ const NexusMap = {
       const ctx = this.rainCtx;
       ctx.clearRect(0, 0, w, h);
 
-      for (let z = 0; z < this.rainZones.length; z++) {
-        const zone = this.rainZones[z];
-        const pt = this.map.latLngToContainerPoint([zone.city.latitude, zone.city.longitude]);
-        if (pt.x < -80 || pt.x > w + 80 || pt.y < -80 || pt.y > h + 80) continue;
+      // 1. Falling rain drops over rainy locations
+      if (this.rainEnabled) {
+        for (let z = 0; z < this.rainZones.length; z++) {
+          const zone = this.rainZones[z];
+          const pt = this.map.latLngToContainerPoint([zone.city.latitude, zone.city.longitude]);
+          if (pt.x < -80 || pt.x > w + 80 || pt.y < -80 || pt.y > h + 80) continue;
 
-        const { cfg, drops, splashes } = zone;
-        const baseY = pt.y + 18;
-        const topY = pt.y - 38;
+          const { cfg, drops, splashes } = zone;
+          const baseY = pt.y + 18;
 
-        // Soft localized rain-cloud halo above the rainy city
-        const grad = ctx.createRadialGradient(pt.x, pt.y - 26, 2, pt.x, pt.y - 26, cfg.radius * 0.95);
-        grad.addColorStop(0, cfg.halo);
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(pt.x, pt.y - 26, cfg.radius, cfg.radius * 0.42, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Falling slanted teardrop rain streaks
-        ctx.lineCap = "round";
-        for (let i = 0; i < drops.length; i++) {
-          const d = drops[i];
-          const x = pt.x + d.ox;
-          const y = pt.y + d.oy;
-          const tilt = -2.2;
-          ctx.strokeStyle = cfg.color;
-          ctx.globalAlpha = d.alpha;
-          ctx.lineWidth = cfg.level === "heavy" ? 1.85 : 1.4;
+          const grad = ctx.createRadialGradient(pt.x, pt.y - 26, 2, pt.x, pt.y - 26, cfg.radius * 0.95);
+          grad.addColorStop(0, cfg.halo);
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + tilt, y + d.len);
-          ctx.stroke();
-
-          // Tiny bright droplet tip at bottom of streak
-          ctx.fillStyle = "#e0f2fe";
-          ctx.beginPath();
-          ctx.arc(x + tilt, y + d.len, cfg.level === "heavy" ? 1.25 : 0.95, 0, Math.PI * 2);
+          ctx.ellipse(pt.x, pt.y - 26, cfg.radius, cfg.radius * 0.42, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          d.oy += d.spd;
-          d.ox -= d.spd * 0.22;
-          if (pt.y + d.oy > baseY) {
-            d.oy = -38 - Math.random() * 12;
-            d.ox = (Math.random() - 0.5) * cfg.radius * 1.9;
-          }
-        }
-        ctx.globalAlpha = 1;
+          ctx.lineCap = "round";
+          for (let i = 0; i < drops.length; i++) {
+            const d = drops[i];
+            const x = pt.x + d.ox;
+            const y = pt.y + d.oy;
+            const tilt = -2.2;
+            ctx.strokeStyle = cfg.color;
+            ctx.globalAlpha = d.alpha;
+            ctx.lineWidth = cfg.level === "heavy" ? 1.85 : 1.4;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + tilt, y + d.len);
+            ctx.stroke();
 
-        // Expanding elliptical splash rings at ground level
-        for (let s = 0; s < splashes.length; s++) {
-          const sp = splashes[s];
-          sp.phase += 0.025;
-          if (sp.phase >= 1) {
-            sp.phase = 0;
-            sp.ox = (Math.random() - 0.5) * cfg.radius * 1.05;
+            ctx.fillStyle = "#e0f2fe";
+            ctx.beginPath();
+            ctx.arc(x + tilt, y + d.len, cfg.level === "heavy" ? 1.25 : 0.95, 0, Math.PI * 2);
+            ctx.fill();
+
+            d.oy += d.spd;
+            d.ox -= d.spd * 0.22;
+            if (pt.y + d.oy > baseY) {
+              d.oy = -38 - Math.random() * 12;
+              d.ox = (Math.random() - 0.5) * cfg.radius * 1.9;
+            }
           }
-          const rx = 2 + sp.phase * 10;
-          const ry = 0.8 + sp.phase * 3.4;
-          ctx.strokeStyle = cfg.splash;
-          ctx.globalAlpha = (1 - sp.phase) * 0.85;
-          ctx.lineWidth = 1.1;
+          ctx.globalAlpha = 1;
+
+          for (let s = 0; s < splashes.length; s++) {
+            const sp = splashes[s];
+            sp.phase += 0.025;
+            if (sp.phase >= 1) {
+              sp.phase = 0;
+              sp.ox = (Math.random() - 0.5) * cfg.radius * 1.05;
+            }
+            const rx = 2 + sp.phase * 10;
+            const ry = 0.8 + sp.phase * 3.4;
+            ctx.strokeStyle = cfg.splash;
+            ctx.globalAlpha = (1 - sp.phase) * 0.85;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.ellipse(pt.x + sp.ox, baseY, rx, ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      // 2. Drifting crystalline snowflakes over snowy / freezing-precip locations
+      if (this.snowEnabled) {
+        for (let z = 0; z < this.snowZones.length; z++) {
+          const zone = this.snowZones[z];
+          const pt = this.map.latLngToContainerPoint([zone.city.latitude, zone.city.longitude]);
+          if (pt.x < -80 || pt.x > w + 80 || pt.y < -80 || pt.y > h + 80) continue;
+
+          const { cfg, flakes } = zone;
+          const baseY = pt.y + 20;
+
+          // Cool frosty mist glow above snowy station
+          const grad = ctx.createRadialGradient(pt.x, pt.y - 24, 2, pt.x, pt.y - 24, cfg.radius);
+          grad.addColorStop(0, cfg.halo);
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.ellipse(pt.x + sp.ox, baseY, rx, ry, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
+          ctx.ellipse(pt.x, pt.y - 24, cfg.radius, cfg.radius * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
 
-        // Suppress unused warning
-        void topY;
+          ctx.fillStyle = "#f8fafc";
+          ctx.strokeStyle = "#e0f2fe";
+          for (let i = 0; i < flakes.length; i++) {
+            const f = flakes[i];
+            f.phase += 0.04;
+            f.oy += f.spd;
+            f.ox += Math.sin(f.phase) * f.sway;
+            if (pt.y + f.oy > baseY) {
+              f.oy = -40 - Math.random() * 14;
+              f.ox = (Math.random() - 0.5) * cfg.radius * 1.9;
+            }
+            ctx.globalAlpha = f.alpha;
+            this._drawSnowflake(ctx, pt.x + f.ox, pt.y + f.oy, f.r, f.star);
+          }
+          ctx.globalAlpha = 1;
+        }
       }
 
       this.rainRaf = requestAnimationFrame(frame);
@@ -492,10 +588,22 @@ const NexusMap = {
       this._resizeRainCanvas();
       this._buildRainZones();
       this.startRainDrops();
-    } else if (this.rainCtx && this.rainCanvas) {
+    } else if (!this.snowEnabled && this.rainCtx && this.rainCanvas) {
       this.rainCtx.clearRect(0, 0, this.rainCanvas.width, this.rainCanvas.height);
     }
     return this.rainEnabled;
+  },
+
+  toggleSnow() {
+    this.snowEnabled = !this.snowEnabled;
+    if (this.snowEnabled) {
+      this._resizeRainCanvas();
+      this._buildSnowZones();
+      this.startRainDrops();
+    } else if (!this.rainEnabled && this.rainCtx && this.rainCanvas) {
+      this.rainCtx.clearRect(0, 0, this.rainCanvas.width, this.rainCanvas.height);
+    }
+    return this.snowEnabled;
   },
 
   /* ---------------- Metric Layer & IDW Heat Field ---------------- */
@@ -608,39 +716,44 @@ const NexusMap = {
     const MAJOR_LABELS = new Set(["London", "New York", "Tokyo", "Singapore", "Cairo", "Cape Town", "Sydney", "São Paulo", "Dubai"]);
 
     cities.forEach((city) => {
-      const color = this.layerMode === "rain" ? this.rainColor(city.precipitation_today)
-        : this.layerMode === "wind" ? this.windColor(city.wind_speed)
-        : this.tempColor(city.temperature);
       const isSelected = activeCity && Math.abs(city.latitude - activeCity.latitude) < 0.05 && Math.abs(city.longitude - activeCity.longitude) < 0.05;
-      const isRainy = (city.precipitation || 0) >= 0.1 || (city.precipitation_today || 0) >= 2.0;
+      const isSnowy = this._isSnowingStation(city);
+      const isRainy = !isSnowy && this._isRainingStation(city);
+      const color = isSnowy ? "#e0f2fe"
+        : (this.layerMode === "rain" ? this.rainColor(city.precipitation_today)
+          : this.layerMode === "wind" ? this.windColor(city.wind_speed)
+          : this.tempColor(city.temperature));
 
       const tempText = city.temperature != null ? `${city.temperature.toFixed(0)}°` : "—";
-      const rainText = `${(city.precipitation_today || 0).toFixed(1)}mm`;
+      const rainText = isSnowy && (city.snowfall_today || 0) > 0
+        ? `${Number(city.snowfall_today).toFixed(1)}cm`
+        : `${(city.precipitation_today || 0).toFixed(1)}mm`;
       const windText = `${Math.round(city.wind_speed ?? 0)}km/h`;
       const valueText = this.layerMode === "rain" ? rainText : this.layerMode === "wind" ? windText : tempText;
-      const glyph = this.weatherGlyph(city.icon, city.precipitation);
+      const glyph = isSnowy ? "❄" : this.weatherGlyph(city.icon, city.precipitation);
       const showName = isSelected || MAJOR_LABELS.has(city.name);
 
       const icon = L.divIcon({
         className: "nx-pin-wrap",
         iconSize: [0, 0],
-        html: `<div class="nx-pin ${isSelected ? "selected" : ""} ${isRainy ? "rain-active" : ""}" style="--pin-color:${color}">
+        html: `<div class="nx-pin ${isSelected ? "selected" : ""} ${(isRainy || isSnowy) ? "rain-active" : ""}" style="--pin-color:${color}">
           <span class="nx-pin-ico">${glyph}</span>
           ${showName ? `<span class="nx-pin-name">${escapeHtml(city.name)}</span>` : ""}
           <span>${valueText}</span>
         </div>`,
       });
 
-      const marker = L.marker([city.latitude, city.longitude], { icon, zIndexOffset: isSelected ? 800 : (isRainy ? 300 : 100) });
+      const marker = L.marker([city.latitude, city.longitude], { icon, zIndexOffset: isSelected ? 800 : ((isRainy || isSnowy) ? 300 : 100) });
 
-      marker.bindTooltip(`${city.name}: ${city.temperature?.toFixed(1) ?? "—"}°C · ${city.condition || ""} · Rain ${(city.precipitation_today || 0).toFixed(1)} mm`, { direction: "top", offset: [0, -16] });
+      marker.bindTooltip(`${city.name}: ${city.temperature?.toFixed(1) ?? "—"}°C · ${isSnowy ? "Snow / Freezing precip" : (city.condition || "")} · Precip ${(city.precipitation_today || 0).toFixed(1)} mm`, { direction: "top", offset: [0, -16] });
+      const snowLine = isSnowy ? `<span>Snow: <b>${(city.snowfall_today || 0).toFixed(1)} cm</b></span>` : `<span>Rain: <b>${(city.precipitation_today || 0).toFixed(1)} mm</b></span>`;
       marker.bindPopup(`
         <div style="font-family: Inter, sans-serif; min-width: 185px; color: #0f172a;">
           <div style="font-weight: 700; font-size: 13px;">${glyph} ${escapeHtml(city.name)}, ${escapeHtml(city.country || "")}</div>
           <div style="font-size: 11.5px; color: #475569; margin: 2px 0 6px;">${escapeHtml(city.condition || "")}</div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 3px; font-size: 11px; font-family: JetBrains Mono, monospace;">
             <span>Temp: <b>${city.temperature?.toFixed(1) ?? "—"}°C</b></span><span>RH: <b>${city.humidity ?? "—"}%</b></span>
-            <span>Wind: <b>${city.wind_speed ?? "—"} km/h</b></span><span>Rain: <b>${(city.precipitation_today || 0).toFixed(1)} mm</b></span>
+            <span>Wind: <b>${city.wind_speed ?? "—"} km/h</b></span>${snowLine}
           </div>
         </div>`);
       marker.on("click", (e) => {
@@ -658,9 +771,10 @@ const NexusMap = {
       this._resetWindParticles();
       this.startWindFlow();
     }
-    if (this.rainEnabled) {
+    if (this.rainEnabled || this.snowEnabled) {
       this._resizeRainCanvas();
       this._buildRainZones();
+      this._buildSnowZones();
       this.startRainDrops();
     }
   },
@@ -676,7 +790,7 @@ const NexusMap = {
       this._resizeRainCanvas();
       if (this.heatEnabled) this._drawHeatOverlay();
       if (this.windEnabled) this.startWindFlow();
-      if (this.rainEnabled) this.startRainDrops();
+      if (this.rainEnabled || this.snowEnabled) this.startRainDrops();
     }, 120);
   },
 };
