@@ -11,14 +11,235 @@ No external LLM key is required; clearly reports grounded template routing.
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import operator
+import os
 import re
 from typing import Any, Optional
+
+import httpx
 
 from . import analytics, config, database as db, ml_engine, weather_client
 
 # Single source of truth for city/regional aliases (English, alternate spellings, Tamil script)
 CITY_ALIASES: dict[str, str] = weather_client.LOCATION_ALIASES
+
+_INTENT_LABELS: dict[str, str] = {
+    "current_weather": "Live Weather",
+    "compare": "City Comparison",
+    "temp_forecast": "ML Temperature Forecast",
+    "rain_forecast": "ML Rainfall Forecast",
+    "anomaly": "Anomaly Detection",
+    "risk": "Extreme Weather Risk",
+    "climate": "Historical Climate",
+    "explain": "AI Explanation",
+    "recent_data": "Recent Data",
+    "conversation_recap": "Conversation Recap",
+    "general_qa": "General / Concept Q&A",
+    "greeting": "Greeting",
+}
+
+_SAFE_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+
+def _safe_calc(text: str) -> Optional[str]:
+    """Safely evaluate simple arithmetic expressions like '25 * 4' or 'what is 12 + 8?'."""
+    expr = re.sub(r"^(?:what is|calculate|compute|solve|eval)\s+", "", text.strip(), flags=re.IGNORECASE).strip(" ?=")
+    if not re.fullmatch(r"[\d\s\+\-\*/%\.\(\)]+", expr) or not any(ch in expr for ch in "+-*/%"):
+        return None
+    if len(expr) > 48:
+        return None
+
+    def _eval(node: ast.AST) -> float:
+        if isinstance(node, ast.Expression):
+            return _eval(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_OPS:
+            if isinstance(node.op, ast.Pow):
+                exp = _eval(node.right)
+                if abs(exp) > 12:
+                    raise ValueError("Exponent too large")
+            return _SAFE_OPS[type(node.op)](_eval(node.left), _eval(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_OPS:
+            return _SAFE_OPS[type(node.op)](_eval(node.operand))
+        raise ValueError("Unsupported expression")
+
+    try:
+        val = _eval(ast.parse(expr, mode="eval"))
+        if val.is_integer():
+            return f"{expr} = **{int(val)}**"
+        return f"{expr} = **{val:.4f}**".rstrip("0").rstrip(".")
+    except Exception:
+        return None
+
+
+# Grounded built-in knowledge base for weather science, ML evaluation, NEXUS AI platform, and common tech/general Q&A
+_CONCEPT_KB: list[tuple[tuple[str, ...], str, str]] = [
+    (
+        ("ooty", "udhagamandalam", "cooler", "elevation", "altitude", "lapse rate", "hill station"),
+        "Meteorology — Lapse Rate",
+        "**Why hill stations like Ooty (Udhagamandalam) are cooler:** Air temperature drops with altitude at roughly **6.5 °C per 1,000 meters** (the standard environmental lapse rate). Because Ooty sits around **2,240 m** above sea level in the Nilgiris while coastal Chennai sits near sea level, Ooty typically stays **10–14 °C cooler** than lowland Tamil Nadu cities.",
+    ),
+    (
+        ("el nino", "el niño", "la nina", "la niña", "enso"),
+        "Climate Science — ENSO",
+        "**El Niño & La Niña (ENSO):** Periodic warming (**El Niño**) or cooling (**La Niña**) of sea-surface temperatures in the central/eastern equatorial Pacific. ENSO shifts global jet streams and tropical rainfall — El Niño often weakens the Indian Southwest Monsoon, while La Niña tends to strengthen it.",
+    ),
+    (
+        ("cyclone", "hurricane", "typhoon", "storm form"),
+        "Meteorology — Cyclones",
+        "**How cyclones form:** Over warm ocean waters (**≥ 26.5 °C**), moist air rises and creates a low-pressure center. Rising vapor condenses, releasing latent heat that strengthens the updraft, while Earth's Coriolis effect spins the system counterclockwise in the Northern Hemisphere (like Bay of Bengal cyclones affecting Tamil Nadu).",
+    ),
+    (
+        ("monsoon", "northeast monsoon", "southwest monsoon"),
+        "Climate Science — Monsoon",
+        "**Indian Monsoons:** Seasonal wind reversals driven by differential heating between land and ocean. The **Southwest Monsoon (Jun–Sep)** brings most of India's rainfall, while **Tamil Nadu** receives a large share of its annual rain during the **Northeast Monsoon (Oct–Dec)**.",
+    ),
+    (
+        ("greenhouse", "global warming", "climate change", "carbon dioxide", "co2"),
+        "Climate Science — Greenhouse Effect",
+        "**Greenhouse Effect & Climate Change:** Gases like CO₂, methane (CH₄), and water vapor trap outgoing infrared radiation, keeping Earth habitable. Increasing human-driven greenhouse gas concentrations raise global average temperatures, shifting rainfall extremes and heatwave frequency.",
+    ),
+    (
+        ("humidity", "dew point", "relative humidity"),
+        "Meteorology — Humidity",
+        "**Relative Humidity & Dew Point:** Relative humidity (%) measures how close air is to full moisture saturation at its current temperature. Warm air holds more water vapor than cold air — so high humidity makes hot days feel warmer (higher heat index) because sweat evaporates more slowly.",
+    ),
+    (
+        ("pressure", "barometric", "hpa", "millibar", "mslp"),
+        "Meteorology — Pressure",
+        "**Atmospheric Pressure (hPa):** Weight of the air column above a point (sea-level average ≈ **1013.25 hPa**). Falling pressure usually signals rising air, cloudiness, and approaching rain/storms, while rising pressure generally indicates drier, clearer conditions.",
+    ),
+    (
+        ("rmse", "mae", "r2", "r²", "r-squared", "evaluation metric"),
+        "ML Evaluation Metrics",
+        "**How NEXUS AI evaluates models (on held-out unseen test data):**\n• **MAE (Mean Absolute Error):** Average absolute error in °C or mm — easy to interpret.\n• **RMSE (Root Mean Squared Error):** Penalizes larger forecast mistakes more heavily than MAE.\n• **R² (Coefficient of Determination):** Share of variance explained by the model (`1.0` is perfect, `0.0` matches predicting the mean).",
+    ),
+    (
+        ("xgboost", "gradient boost", "random forest", "linear regression", "ensemble"),
+        "ML Models in NEXUS AI",
+        "**ML Forecasting Models in NEXUS AI:**\n• **Linear Regression:** Fast interpretable baseline.\n• **Random Forest:** Bagged ensemble of decision trees reducing variance on lagged features.\n• **XGBoost / Gradient Boosting:** Sequential trees that correct prior residual errors.\n• **NEXUS Ensemble:** Inverse-Validation-RMSE weighted blend evaluated strictly chronologically (70/15/15 split).",
+    ),
+    (
+        ("isolation forest", "z-score", "z score"),
+        "Anomaly Detection Methods",
+        "**How Anomaly Detection works here:** NEXUS AI combines two statistical signals:\n• **Same-month Z-score:** Measures how many standard deviations a day sits from its historical monthly normal.\n• **Isolation Forest:** Unsupervised tree-based algorithm that isolates unusual multivariate combinations (temp, rain, humidity, wind, pressure).\nRemember: a statistical outlier is *not* automatically an official severe-weather warning.",
+    ),
+    (
+        ("shap", "explainable ai", "xai", "feature importance"),
+        "Explainable AI (XAI)",
+        "**Explainable AI in NEXUS AI:** Shows both **global feature importance** (which lags/variables the model relies on overall) and **SHAP-style local signed contributions** (whether a feature pushed today's prediction up `+` or down `−`). Correlations inside a model do not prove physical causation.",
+    ),
+    (
+        ("era5", "nwp", "open-meteo", "nasa power"),
+        "Weather Data Sources",
+        "**Data Sources used by NEXUS AI:**\n• **Open-Meteo Forecast (NWP):** Operational numerical weather prediction for live conditions and 7-day reference.\n• **Open-Meteo ERA5 Archive:** Reanalysis historical daily weather used for ML training & climate normals.\n• **NASA POWER:** Satellite-derived daily solar irradiance reference (`kWh/m²/day`).",
+    ),
+    (
+        ("nexus ai", "tech stack", "how does this work", "about this project", "tiers", "api developer hub"),
+        "NEXUS AI Platform Guide",
+        "**About NEXUS AI (Planetary Intelligence Observatory):**\n• **Backend:** Python, FastAPI, SQLite (WAL), scikit-learn, XGBoost/GBR, `joblib`, `scrypt` + HMAC auth.\n• **Frontend:** Responsive HTML/CSS/JS, Leaflet dark map (+ IDW heat field), Plotly charts, Web Speech API (EN / தமிழ்).\n• **Access Tiers:** `standard` (basic), `professional` (full analytics & voice), `enterprise` (unlocks SHA-256 **API Developer Hub** & live `X-API-Key` tester).",
+    ),
+    (
+        ("machine learning", "what is ml", "deep learning", "artificial intelligence", "what is ai"),
+        "Artificial Intelligence & ML",
+        "**AI & Machine Learning:** **AI** is software designed to perform tasks like reasoning, perception, or forecasting. **Machine Learning (ML)** learns statistical patterns directly from historical data instead of relying only on hard-coded rules — for example, learning how lagged temperature, humidity, and pressure relate to tomorrow's weather.",
+    ),
+    (
+        ("python", "fastapi", "sqlite", "javascript", "html", "css"),
+        "Software Engineering",
+        "**Web & Data Stack:** **Python** powers data science and ML pipelines; **FastAPI** exposes validated async REST APIs with automatic OpenAPI/Swagger docs; **SQLite** provides lightweight embedded SQL storage; and **HTML/CSS/JavaScript** renders the interactive browser UI.",
+    ),
+    (
+        ("hackathon", "presentation", "demo tip", "how to present"),
+        "Hackathon Demo Tips",
+        "**Strong NEXUS AI Demo Sequence:** Landing Page → Sign In → Global Dashboard (7 continents + Antarctica) → Click map coordinates → AI Prediction Centre (70/15/15 ML vs NWP) → Spatial Anomaly Map & Climate Heatmap → Voice Assistant (`Ooty / Udhagamandalam` + follow-up comparison + conversation recap) → API Developer Hub upgrade & key test → Tabbed Admin Console.",
+    ),
+]
+
+
+def _match_knowledge_base(text: str) -> Optional[tuple[str, str]]:
+    """Return (topic_label, answer) when the query matches our grounded built-in knowledge base."""
+    low = text.lower()
+    has_city = any(a in low for a in CITY_ALIASES)
+    is_concept_q = bool(re.search(r"\b(what is|what are|define|meaning of|how does|how do|why is|why does|why are|difference between|explain)\b", low))
+    # Never hijack live lookups like "humidity in Karur", "weather in Ooty", or "compare Chennai and Karur"
+    if has_city and not is_concept_q:
+        return None
+    if ("ooty" in low or "udhagamandalam" in low or "udhagamadalm" in low) and not any(
+        k in low for k in ("why", "cooler", "cold", "elevation", "altitude", "lapse")
+    ):
+        return None
+    for keywords, topic, answer in _CONCEPT_KB:
+        if any(k in low for k in keywords):
+            return (topic, answer)
+    return None
+
+
+async def _call_optional_llm(question: str, history: list[dict[str, Any]], is_ta: bool) -> Optional[tuple[str, str]]:
+    """Use configured GEMINI_API_KEY or OPENAI_API_KEY for open-domain & recap questions."""
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    recent_turns = [
+        f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:220]}"
+        for m in history[-10:]
+    ]
+    ctx_block = "\n".join(recent_turns) if recent_turns else "(No prior turns)"
+    lang_note = "Reply in Tamil if the user wrote in Tamil, otherwise English." if not is_ta else "Reply concisely in Tamil (தமிழ்)."
+    sys_prompt = (
+        "You are NEXUS AI Assistant inside a global weather & climate intelligence platform. "
+        "Answer the user's question accurately, concisely, and helpfully — even if it is outside weather. "
+        "Never fabricate live weather readings or model accuracies. " + lang_note
+    )
+    user_prompt = f"Conversation context:\n{ctx_block}\n\nUser question: {question}"
+
+    try:
+        async with httpx.AsyncClient(timeout=18.0) as client:
+            if gemini_key:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+                r = await client.post(
+                    url,
+                    json={
+                        "system_instruction": {"parts": [{"text": sys_prompt}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                    },
+                )
+                r.raise_for_status()
+                parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                text = "".join(p.get("text", "") for p in parts).strip()
+                if text:
+                    return (text, "Gemini API (with NEXUS conversation context)")
+            elif openai_key:
+                r = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {openai_key}"},
+                    json={
+                        "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                        "messages": [
+                            {"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        "temperature": 0.4,
+                    },
+                )
+                r.raise_for_status()
+                text = (r.json()["choices"][0]["message"]["content"] or "").strip()
+                if text:
+                    return (text, "OpenAI API (with NEXUS conversation context)")
+    except Exception:
+        return None
+    return None
 
 _STOP_PHRASES = (
     "predict", "forecast", "weather", "temperature", "temp", "rainfall", "rain",
@@ -30,8 +251,9 @@ _STOP_PHRASES = (
     "accuracy", "tell", "me", "show", "about", "current", "now", "give", "please",
     "recent", "latest", "fresh", "refresh", "update", "updated", "data", "live",
     "searches", "predictions", "activity", "history", "also", "called",
+    "conversation", "conversations", "chat", "discussed", "recap", "summarize", "summary",
     "வானிலை", "மழை", "வெப்பநிலை", "ஒப்பிடு", "முன்னறிவிப்பு", "காலநிலை", "விளக்கு",
-    "சமீபத்திய", "புதிய", "தற்போதைய",
+    "சமீபத்திய", "புதிய", "தற்போதைய", "உரையாடல்",
 )
 
 
@@ -53,11 +275,42 @@ def _wants_refresh(text: str) -> bool:
     return any(k in low for k in ("refresh", "fresh ", "latest", "updated", "right now", "live now", "force update", "புதிய"))
 
 
+def _is_weather_lookup(text: str) -> bool:
+    """Return True if the query looks like a live weather lookup rather than general Q&A."""
+    low = text.lower()
+    if re.search(r"-?\d{1,2}\.\d+\s*,\s*-?\d{1,3}\.\d+", text):
+        return True
+    if any(k in low for k in ("weather", "temperature", "temp", "humidity", "wind", "rain", "shower", "cloudy", "sunny", "forecast", "pressure", "sunrise", "sunset", "வானிலை", "மழை", "வெப்பநிலை")):
+        # Exclude pure conceptual "what is humidity / how does cyclone form" questions
+        if re.match(r"^(what is|what are|define|how does|how do|why is|why does)\s+", low) and not any(a in low for a in CITY_ALIASES):
+            return False
+        return True
+    # Pure city name lookup (e.g. "Ooty", "udhagamadalm", "Chennai")
+    if any(alias in low for alias in CITY_ALIASES) and len(low.split()) <= 4:
+        return True
+    return False
+
+
 def _detect_intent(text: str) -> str:
     low = text.lower()
 
+    # 1. Conversation recap / history explanation
+    if any(k in low for k in (
+        "conversation", "what did we talk", "what did we discuss", "what were our",
+        "what did i ask", "explain what we", "summarize our", "summarize chat",
+        "summary of chat", "summary of our", "chat history", "my previous question",
+        "our previous", "recap", "my questions",
+        "நாம் என்ன பேசினோம்", "உரையாடல்", "என் கேள்விகள்",
+    )):
+        return "conversation_recap"
+
+    # 2. Recent SQLite data summary
     if any(k in low for k in ("recent data", "recent update", "recent weather", "recent search", "recent prediction", "recent activity", "latest data", "latest update", "what did i search", "show recent", "சமீபத்திய")):
         return "recent_data"
+
+    # 3. Explain previous forecast/comparison OR conceptual metric/ML question
+    if _match_knowledge_base(text) is not None or _safe_calc(text) is not None:
+        return "general_qa"
     if any(k in low for k in ("explain", "why", "feature", "rmse", "mae", "r2", "r²", "accuracy", "difference", "reason", "விளக்கு", "ஏன்", "வேறுபாடு")):
         return "explain"
     if any(k in low for k in ("compare", " vs ", "versus", "better", "hotter", "wetter", "ஒப்பிடு")):
@@ -74,10 +327,12 @@ def _detect_intent(text: str) -> str:
         return "climate"
     if any(k in low for k in ("hello", "hi ", "hey", "help", "who are you", "வணக்கம்")) and len(low.split()) <= 5:
         return "greeting"
-    return "current_weather"
+    if _is_weather_lookup(text):
+        return "current_weather"
+    return "general_qa"
 
 
-async def _extract_cities(text: str) -> list[dict[str, Any]]:
+async def _extract_cities(text: str, allow_geocode: bool = True) -> list[dict[str, Any]]:
     """Extract up to 3 real locations from query text using aliases, coords, and Open-Meteo geocoding."""
     low = text.lower()
     found: list[dict[str, Any]] = []
@@ -106,7 +361,7 @@ async def _extract_cities(text: str) -> list[dict[str, Any]]:
             found.append(dict(city))
             seen.add(canonical.lower())
 
-    if found:
+    if found or not allow_geocode:
         return found[:3]
 
     # 3. Fallback: extract candidate after preposition OR standalone location phrase and geocode
@@ -151,8 +406,14 @@ async def handle_chat(
     is_ta = language.startswith("ta") or any("\u0b80" <= ch <= "\u0bff" for ch in text)
     intent = _detect_intent(text)
     force_refresh = _wants_refresh(text)
-    prev_ctx = _load_last_context(session_id)
-    extracted = await _extract_cities(text)
+    prior_history = db.get_assistant_history(session_id, limit=40)
+    prev_ctx: dict[str, Any] = {}
+    for msg in prior_history:
+        if msg["role"] == "assistant" and msg.get("metadata", {}).get("context"):
+            prev_ctx.update(msg["metadata"]["context"])
+    allow_geo = intent not in ("conversation_recap", "recent_data", "greeting", "general_qa")
+    extracted = await _extract_cities(text, allow_geocode=allow_geo)
+    used_llm_flag = False
 
     # Resolve primary city using extracted -> previous context -> active dashboard city -> Karur
     fallback_city = prev_ctx.get("last_city") or active_city or _curated_by_name("Karur")
@@ -190,16 +451,158 @@ async def handle_chat(
     try:
         if intent == "greeting":
             reply = (
-                "வணக்கம்! நான் **NEXUS AI Assistant**. நேரடி வானிலை, 7-நாள் ML முன்னறிவிப்பு, மழை கணிப்பு, சமீபத்திய தரவு, மற்றும் நகர ஒப்பீடுகளை என்னிடம் கேட்கலாம்."
+                "வணக்கம்! நான் **NEXUS AI Assistant**. நேரடி வானிலை, 7-நாள் ML முன்னறிவிப்பு, மழை கணிப்பு, சமீபத்திய தரவு, உரையாடல் சுருக்கம், மற்றும் பொதுக் கேள்விகளுக்கு என்னிடம் கேட்கலாம்."
                 if is_ta
-                else "Hello! I am **NEXUS AI Assistant**. I query live Open-Meteo weather data, trained ML forecasting models, historical climate analytics, anomaly detection, multi-city comparisons, and recent SQLite snapshots directly. You can also ask using alternate names like **Ooty / Udhagamandalam**, **Chennai / Madras**, or **Bengaluru / Bangalore**."
+                else "Hello! I am **NEXUS AI Assistant**. I query live Open-Meteo weather data, trained ML forecasting models, historical climate analytics, anomaly detection, multi-city comparisons, recent SQLite records, **conversation recaps**, and **general/science questions**. Ask using alternate names like **Ooty / Udhagamandalam**, **Thoothukudi / Tuticorin**, or **Bengaluru / Bangalore**."
             )
             speak_text = reply.replace("**", "")
             suggestions = [
                 "Weather in Ooty (Udhagamandalam)",
+                "Summarize our conversation",
                 "Show recent data",
-                "Predict rainfall in Karur",
-                "Compare Karur and Coimbatore",
+                "How do cyclones form?",
+            ]
+
+        elif intent == "conversation_recap":
+            # Build a real turn-by-turn explanation from SQLite prior_history (excludes current prompt)
+            turns: list[tuple[dict[str, Any], Optional[dict[str, Any]]]] = []
+            i = 0
+            while i < len(prior_history):
+                m = prior_history[i]
+                if m["role"] == "user":
+                    ans = prior_history[i + 1] if (i + 1 < len(prior_history) and prior_history[i + 1]["role"] == "assistant") else None
+                    turns.append((m, ans))
+                    i += 2 if ans else 1
+                else:
+                    i += 1
+
+            if not turns:
+                reply = (
+                    "இந்த உரையாடலில் இன்னும் முந்தைய கேள்விகள் எதுவும் இல்லை. வானிலை, கணிப்பு, அல்லது எந்த பொதுக் கேள்வியையும் கேளுங்கள் — பிறகு நான் உரையாடலை விளக்குவேன்!"
+                    if is_ta
+                    else "We haven't had any earlier messages in this conversation yet! Ask about any city's weather, forecasts, comparisons, or general questions — then ask me to **explain our conversation** anytime."
+                )
+                speak_text = "There are no earlier messages in this conversation yet."
+                cards = [
+                    {"label": "User Turns", "value": "0", "meta": "Fresh session"},
+                    {"label": "Topics", "value": "0", "meta": "Ready to start"},
+                    {"label": "Cities", "value": "0", "meta": "Ask any location"},
+                ]
+            else:
+                topics: list[str] = []
+                cities_seen: list[str] = []
+                bullet_lines: list[str] = []
+                for idx, (u_msg, a_msg) in enumerate(turns[-10:], start=1):
+                    t_label = _INTENT_LABELS.get(u_msg.get("intent") or "", "Query")
+                    if t_label not in topics:
+                        topics.append(t_label)
+                    a_ctx = (a_msg or {}).get("metadata", {}).get("context", {}) if a_msg else {}
+                    c_name = (a_ctx.get("last_city") or {}).get("name")
+                    if c_name and c_name not in cities_seen and u_msg.get("intent") not in ("general_qa", "greeting", "conversation_recap"):
+                        cities_seen.append(c_name)
+                    q_short = u_msg["content"].replace("\n", " ").strip()[:80]
+                    if a_msg:
+                        raw_first = a_msg["content"].split("\n")[0].replace("**", "").strip()
+                        ans_short = raw_first[:95] + ("…" if len(raw_first) > 95 else "")
+                    else:
+                        ans_short = "Recorded."
+                    bullet_lines.append(f"{idx}. **You asked ({t_label}):** *\"{q_short}\"* → {ans_short}")
+
+                city_str = ", ".join(cities_seen) if cities_seen else "None specifically"
+                topic_str = ", ".join(topics)
+                header = (
+                    f"**உரையாடல் விளக்கம் ({len(turns)} கேள்விகள்)**\n"
+                    f"• **தலைப்புகள்:** {topic_str}\n"
+                    f"• **பேசப்பட்ட நகரங்கள்:** {city_str}\n\n"
+                    if is_ta
+                    else f"**Conversation Recap & Explanation ({len(turns)} user turns)**\n"
+                    f"• **Topics covered:** {topic_str}\n"
+                    f"• **Locations discussed:** {city_str}\n\n"
+                    f"**Turn-by-turn breakdown:**\n"
+                )
+                reply = header + "\n".join(bullet_lines)
+                speak_text = f"In this conversation, you asked {len(turns)} questions covering {topic_str}. Locations discussed include {city_str}."
+                cards = [
+                    {"label": "User Turns", "value": str(len(turns)), "meta": "Stored in SQLite"},
+                    {"label": "Topics", "value": str(len(topics)), "meta": topics[0]},
+                    {"label": "Cities", "value": str(len(cities_seen)), "meta": cities_seen[-1] if cities_seen else "General"},
+                ]
+
+                # Optionally enrich with configured external LLM
+                llm_out = await _call_optional_llm(
+                    f"Provide a concise natural summary explaining these user questions and outcomes: {text}",
+                    prior_history,
+                    is_ta,
+                )
+                if llm_out:
+                    reply = llm_out[0] + "\n\n" + "\n".join(bullet_lines[-5:])
+                    data_source = llm_out[1]
+                    used_llm_flag = True
+
+            if not used_llm_flag:
+                data_source = "SQLite Session Conversation Log"
+            limitations = "Grounded strictly in the messages recorded inside this browser session."
+            suggestions = [
+                "Show recent data",
+                f"Refresh weather in {city['name']}",
+                "What is RMSE?",
+            ]
+
+        elif intent == "general_qa":
+            # 1. Try external LLM if configured via GEMINI_API_KEY / OPENAI_API_KEY
+            llm_out = await _call_optional_llm(text, prior_history, is_ta)
+            if llm_out:
+                reply, data_source = llm_out
+                speak_text = reply.replace("**", "")[:260]
+                used_llm_flag = True
+                cards = [{"label": "Mode", "value": "LLM Q&A", "meta": "Context-aware"}]
+                limitations = "Generated using configured external LLM with your recent NEXUS conversation context."
+            else:
+                calc = _safe_calc(text)
+                kb_hit = _match_knowledge_base(text)
+                if calc:
+                    reply = f"**Quick Calculation:**\n{calc}"
+                    speak_text = calc.replace("**", "").replace("=", "equals")
+                    cards = [{"label": "Type", "value": "Math", "meta": "Exact evaluation"}]
+                    data_source = "NEXUS Safe Expression Evaluator"
+                    limitations = "Evaluated locally without external services."
+                elif kb_hit:
+                    topic, answer = kb_hit
+                    reply = answer
+                    speak_text = answer.replace("**", "").replace("•", "")[:260]
+                    cards = [{"label": "Topic", "value": topic.split("—")[0].strip(), "meta": "Grounded KB"}]
+                    data_source = f"NEXUS Built-in Knowledge Base ({topic})"
+                    limitations = "Scientific/technical reference explanation. Configure GEMINI_API_KEY or OPENAI_API_KEY in .env for open-domain LLM answers."
+                else:
+                    clean_q = text[:120]
+                    reply = (
+                        f"**உங்கள் கேள்வி குறித்து:** *\"{clean_q}\"*\n"
+                        f"நான் **NEXUS AI Assistant** — நேரடி வானிலை, கணிப்பு, மற்றும் பொதுக் கேள்விகளுக்கு உதவுகிறேன். "
+                        f"தற்போது வெளிப்புற LLM சாவி (`.env` இல் `GEMINI_API_KEY` / `OPENAI_API_KEY`) இணைக்கப்படவில்லை, அதனால் வானிலை/அறிவியல்/ML தலைப்புகள், கணக்கீடுகள் மற்றும் உரையாடல் சுருக்கங்களுக்கு உடனே பதிலளிக்கிறேன்."
+                        if is_ta
+                        else f"**Regarding your question:** *\"{clean_q}\"*\n\n"
+                        f"That topic is outside my live weather/ML tools and built-in reference notes right now. "
+                        f"Because no external LLM key (`GEMINI_API_KEY` or `OPENAI_API_KEY`) is configured in `.env`, I won't make up an answer for it — "
+                        f"adding either key enables full open-domain answers on **any** subject using your chat history.\n\n"
+                        f"**What I can answer right now (offline/live):**\n"
+                        f"• Live weather, forecasts, anomalies & comparisons (e.g., *Ooty / Udhagamandalam*, *Karur*, *Tokyo*)\n"
+                        f"• Weather/climate science (*El Niño, cyclones, monsoons, humidity, lapse rate, pressure*)\n"
+                        f"• AI/ML & platform topics (*RMSE, MAE, R², XGBoost, Isolation Forest, SHAP, tech stack, tiers*)\n"
+                        f"• Quick math (e.g., *`25 * 4`*) and **explaining our entire conversation** (*\"Summarize our conversation\"*)"
+                    )
+                    speak_text = f"I noted your question about {clean_q[:60]}. Add a Gemini or OpenAI key in your dot env file to enable full open-domain answers."
+                    cards = [
+                        {"label": "Status", "value": "No LLM Key", "meta": "Honest grounding"},
+                        {"label": "Built-in KB", "value": "Active", "meta": "Science / ML / Math"},
+                        {"label": "Session", "value": f"{len(prior_history)} msgs", "meta": "Ask to recap"},
+                    ]
+                    data_source = "NEXUS Grounded Template Router (No External LLM)"
+                    limitations = "No answer was fabricated. Set GEMINI_API_KEY or OPENAI_API_KEY in .env for unrestricted Q&A."
+            suggestions = [
+                "Summarize our conversation",
+                "How do cyclones form?",
+                "What is RMSE?",
+                "Weather in Ooty (Udhagamandalam)",
             ]
 
         elif intent == "recent_data":
@@ -575,5 +978,5 @@ async def handle_chat(
         "freshness_label": freshness_label,
         "fetched_at": fetched_at,
         "limitations": limitations,
-        "used_llm": bool(config.LLM_API_KEY),
+        "used_llm": used_llm_flag,
     }

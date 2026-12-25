@@ -383,4 +383,51 @@ def test_ooty_udhagamandalam_and_recent_data(client: TestClient):
     client.delete(f"/api/assistant/history?session_id={sid}")
 
 
+def test_conversation_recap_and_general_qa(client: TestClient):
+    sid = f"recap_{uuid.uuid4().hex[:8]}"
+
+    # 1. Empty session recap
+    e0 = client.post("/api/assistant/chat", json={"message": "Summarize our conversation", "session_id": sid})
+    assert e0.status_code == 200
+    assert e0.json()["intent"] == "conversation_recap"
+    assert "haven't had any earlier" in e0.json()["reply"]
+
+    # 2. Live city humidity must NOT be hijacked by concept KB
+    h1 = client.post("/api/assistant/chat", json={"message": "Check humidity in Karur", "session_id": sid})
+    assert h1.status_code == 200
+    assert h1.json()["intent"] == "current_weather"
+    assert "Karur" in h1.json()["reply"]
+
+    # 3. Science / weather concept question
+    q1 = client.post("/api/assistant/chat", json={"message": "How do cyclones form?", "session_id": sid})
+    assert q1.status_code == 200
+    assert q1.json()["intent"] == "general_qa"
+    assert "26.5" in q1.json()["reply"]
+
+    # 4. Safe arithmetic
+    q2 = client.post("/api/assistant/chat", json={"message": "What is 25 * 4?", "session_id": sid})
+    assert q2.status_code == 200
+    assert q2.json()["intent"] == "general_qa"
+    assert "100" in q2.json()["reply"]
+
+    # 5. Unrelated open-domain question (must NOT dump Karur weather!)
+    q3 = client.post("/api/assistant/chat", json={"message": "Who won the cricket world cup in 1983?", "session_id": sid})
+    assert q3.status_code == 200
+    assert q3.json()["intent"] == "general_qa"
+    assert "GEMINI_API_KEY" in q3.json()["reply"] or q3.json()["used_llm"] is True
+
+    # 6. Full conversation recap explains prior user turns
+    r = client.post("/api/assistant/chat", json={"message": "What were our conversations? Explain them", "session_id": sid})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["intent"] == "conversation_recap"
+    assert "Turn-by-turn breakdown" in body["reply"] or "Topics covered" in body["reply"]
+    assert "Karur" in body["reply"]
+    assert "cyclones" in body["reply"].lower()
+
+    # Cleanup
+    client.delete(f"/api/assistant/history?session_id={sid}")
+
+
+
 
